@@ -7,6 +7,7 @@ GitHub Pages at <https://jysf.github.io/rust-imaging-demos/>.
 |---|---|---|
 | Apply `.cube` LUTs to your own image | [`lut-rs/index.html`](lut-rs/index.html) | [lut-rs](https://github.com/jysf/lut-rs) |
 | CPU vs GPU: the table on WebGL2, checked against the CPU | [`lut-rs/gpu.html`](lut-rs/gpu.html) | [lut-rs](https://github.com/jysf/lut-rs) |
+| Inspect one `.cube` in depth | [`lut-rs/inspect.html`](lut-rs/inspect.html) | [lut-rs](https://github.com/jysf/lut-rs) |
 
 The [irradiance demo](https://github.com/jysf/irradiance-demo) is still its own repo; the
 landing page links to it.

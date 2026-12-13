@@ -286,6 +286,121 @@ pub extern "C" fn gpu_ptr() -> *const u8 {
     })
 }
 
+// ---- the inspector ------------------------------------------------------------------------
+
+/// Writes everything the inspector shows about the loaded cube to `msg` as JSON: the header
+/// fields, and for each table its size, domain, value range, how many values fall outside
+/// [0, 1], and its largest distance from the identity. Returns 0, or 1 if no cube is loaded.
+#[unsafe(no_mangle)]
+pub extern "C" fn details() -> u32 {
+    with(|s| {
+        let Some(cube) = s.cube.as_ref() else {
+            return fail_msg(&mut s.msg, "no cube loaded");
+        };
+        let mut out = String::from("{\"title\":");
+        match &cube.title {
+            Some(t) => json_str(&mut out, t),
+            None => out.push_str("null"),
+        }
+        out.push_str(",\"comments\":[");
+        for (i, c) in cube.comments.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            json_str(&mut out, c);
+        }
+        out.push_str("],\"extra\":[");
+        for (i, (k, v)) in cube.extra.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push('[');
+            json_str(&mut out, k);
+            out.push(',');
+            json_str(&mut out, v);
+            out.push(']');
+        }
+        out.push_str("],\"dialect\":");
+        json_str(&mut out, &format!("{:?}", cube.dialect));
+        let _ = write!(
+            out,
+            ",\"videoRange\":[{},{}],\"encoding\":[",
+            cube.video_range.input, cube.video_range.output
+        );
+        json_str(&mut out, &cube.encoding.input.to_string());
+        out.push(',');
+        json_str(&mut out, &cube.encoding.output.to_string());
+        out.push_str("],");
+        match &cube.body {
+            Body::D1(l) => {
+                out.push_str("\"kind\":\"1D\",\"shaper\":null,\"lut\":");
+                table_json(&mut out, l.size(), 1, l.domain(), l.table());
+            }
+            Body::D3(l) => {
+                out.push_str("\"kind\":\"3D\",\"shaper\":null,\"lut\":");
+                table_json(&mut out, u32::from(l.size()), 3, l.domain(), l.table());
+            }
+            Body::Shaped { shaper, lut } => {
+                out.push_str("\"kind\":\"shaper + 3D\",\"shaper\":");
+                table_json(&mut out, shaper.size(), 1, shaper.domain(), shaper.table());
+                out.push_str(",\"lut\":");
+                table_json(
+                    &mut out,
+                    u32::from(lut.size()),
+                    3,
+                    lut.domain(),
+                    lut.table(),
+                );
+            }
+        }
+        out.push('}');
+        s.msg = out;
+        0
+    })
+}
+
+/// One table as JSON. `dims` is 1 for a 1D table (entry `i` sits at node `i` on every
+/// channel) or 3 for a 3D table (red fastest). The identity at a node is the node's position
+/// in the domain, so `maxFromIdentity` is 0 for an identity table.
+fn table_json(out: &mut String, size: u32, dims: u32, domain: Domain, table: &[[f32; 3]]) {
+    let (lo, hi) = (domain.lo(), domain.hi());
+    let n = size.max(2) as usize;
+    let step = |c: usize, i: usize| lo[c] + (hi[c] - lo[c]) * (i as f32) / ((n - 1) as f32);
+    let (mut min, mut max) = (f32::INFINITY, f32::NEG_INFINITY);
+    let (mut below, mut above, mut from_identity) = (0_usize, 0_usize, 0.0_f32);
+    for (k, entry) in table.iter().enumerate() {
+        let idx = if dims == 1 {
+            [k, k, k]
+        } else {
+            [k % n, (k / n) % n, k / (n * n)]
+        };
+        for c in 0..3 {
+            let v = entry[c];
+            min = min.min(v);
+            max = max.max(v);
+            if v < 0.0 {
+                below += 1;
+            }
+            if v > 1.0 {
+                above += 1;
+            }
+            from_identity = from_identity.max((v - step(c, idx[c])).abs());
+        }
+    }
+    let _ = write!(
+        out,
+        "{{\"size\":{size},\"entries\":{},\"lo\":[{},{},{}],\"hi\":[{},{},{}],\"min\":{min},\"max\":{max},\
+         \"below0\":{below},\"above1\":{above},\"maxFromIdentity\":{from_identity}}}",
+        table.len(),
+        lo[0],
+        lo[1],
+        lo[2],
+        hi[0],
+        hi[1],
+        hi[2]
+    );
+}
+
 // ---- the summary -------------------------------------------------------------------------
 
 fn summary(cube: &Cube, warnings: &[String]) -> String {

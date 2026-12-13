@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lut-rs LUT inspector</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e8ee; --muted: #8b93a7;
+    --accent: #f0a040; --err: #ff6b6b; --ok: #6bd49a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 18px 24px 10px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  header h1 code { color: var(--accent); }
+  header p { margin: 0; color: var(--muted); }
+  header nav { margin-left: auto; display: flex; gap: 14px; }
+  header nav a { color: var(--muted); text-decoration: none; }
+  header nav a:hover { color: var(--text); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; padding: 8px 24px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  /* The image is capped to the viewport height so the toolbar above it stays in view. */
+  .stage { background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+           display: flex; justify-content: center; }
+  .frame { position: relative; user-select: none; touch-action: none; cursor: ew-resize; }
+  .frame #after { display: block; max-width: 100%; max-height: calc(100vh - 220px); min-height: 240px; }
+  .frame #before { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 10px;
+             padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+             position: sticky; top: 0; z-index: 5; }
+  .toolbar .grp { display: flex; align-items: center; gap: 8px; }
+  .toolbar .lbl { color: var(--muted); font-size: 12px; }
+  .toolbar input[type=range] { width: 160px; accent-color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+  .chips button { padding: 4px 10px; font-size: 13px; }
+  .file.primary { background: var(--accent); color: #1a1205; border-color: var(--accent); font-weight: 600; }
+  .file.primary:hover { filter: brightness(1.08); }
+  .divider { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none;
+             box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+  .divider::after { content: "⟷"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+             background: #fff; color: #000; border-radius: 50%; width: 28px; height: 28px;
+             display: grid; place-items: center; font-size: 14px; }
+  .tag { position: absolute; top: 10px; padding: 2px 8px; border-radius: 4px; font-size: 12px;
+         background: rgba(0,0,0,.6); pointer-events: none; }
+  .tag.l { left: 10px; } .tag.r { right: 10px; }
+  .stage.drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
+  .under { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 8px;
+           gap: 12px; flex-wrap: wrap; }
+
+  aside { display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+             margin: 0 0 10px; font-weight: 600; }
+  button, select, .file { font: inherit; color: var(--text); background: #1f2430; border: 1px solid var(--line);
+           border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  button:hover, .file:hover { border-color: #3a4256; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  .row label { min-width: 86px; color: var(--muted); }
+  .row input[type=range] { flex: 1; accent-color: var(--accent); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; }
+  .file input { display: none; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  .msg { font-size: 12px; margin-top: 8px; white-space: pre-wrap; }
+  .msg.err { color: var(--err); } .msg.warn { color: var(--accent); }
+  .probe { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px;
+        border: 1px solid rgba(255,255,255,.2); margin-right: 6px; }
+  pre { font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: #0b0d11;
+        border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 170px; overflow: auto; margin: 8px 0 0; }
+  .muted { color: var(--muted); }
+
+  main.ins { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; padding: 8px 24px 32px; }
+  .wide { grid-column: 1 / -1; }
+  .pickbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 24px 0; }
+  .pickbar .hint { color: var(--muted); font-size: 12px; }
+  canvas.plot { width: 100%; height: auto; display: block; background: #0b0d11; border: 1px solid var(--line); border-radius: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pair canvas { width: 100%; height: auto; display: block; border-radius: 6px; }
+  .pair .cap { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+  .ok { color: var(--ok); } .bad { color: var(--err); } .warnc { color: var(--accent); }
+  .mono { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  a { color: var(--accent); }
+  ul.plain { margin: 4px 0 0; padding-left: 18px; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1><code>lut-rs</code> LUT inspector</h1>
+  <p>Everything lut-rs can tell you about a <code>.cube</code> file: where it came from, what is in it, how both parse modes read it, what it does to colours, and whether it can go to the GPU.</p>
+  <nav><a href="./">CPU demo</a><a href="gpu.html">GPU demo</a><a href="../">All demos</a><a href="https://github.com/jysf/lut-rs">Source</a></nav>
+</header>
+
+<div class="pickbar">
+  <select id="openLuts"></select>
+  <select id="presetSel"><option value="">Built-in looks…</option></select>
+  <label class="file">Inspect your .cube…<input type="file" id="cubeFile" accept=".cube,text/plain"></label>
+  <span class="hint">or drop a .cube anywhere. Your file stays in your browser.</span>
+</div>
+<div id="openInfo" hidden></div>
+
+<main class="ins">
+  <div class="card"><h2>Origin</h2><div id="origin" class="empty">Pick a LUT above.</div></div>
+  <div class="card"><h2>Header</h2><dl id="header" class="mono"></dl></div>
+  <div class="card"><h2>Tables</h2><div id="tables" class="mono"></div></div>
+  <div class="card"><h2>Parsing</h2><div id="parsing"></div></div>
+
+  <div class="card wide">
+    <h2>Response curves</h2>
+    <div class="tabs" id="curveTabs">
+      <button data-c="grey" class="on">Grey ramp</button><button data-c="0">Red only</button>
+      <button data-c="1">Green only</button><button data-c="2">Blue only</button>
+    </div>
+    <canvas id="curves" class="plot" width="1100" height="360"></canvas>
+    <p class="msg muted" id="curveNote"></p>
+  </div>
+
+  <div class="card wide">
+    <h2>What it does to colours</h2>
+    <div class="pair">
+      <div><canvas id="hueBefore"></canvas><p class="cap">Every hue (across) from dark to light (down), before</p></div>
+      <div><canvas id="hueAfter"></canvas><p class="cap">After, through <code>Cube::apply_u8</code>, tetrahedral</p></div>
+      <div><canvas id="imgBefore"></canvas><p class="cap">Sample image, before</p></div>
+      <div><canvas id="imgAfter"></canvas><p class="cap">After</p></div>
+    </div>
+  </div>
+
+  <div class="card"><h2>On the GPU</h2><div id="gpu"></div></div>
+  <div class="card"><h2>File</h2><div id="fileInfo" class="mono"></div><pre id="text"></pre></div>
+</main>
+
+<script type="module">
+import { OPEN_LUTS, findOpenLut, mountOpenLuts } from "./open-luts.js";
+const $ = (id) => document.getElementById(id);
+const { instance } = await WebAssembly.instantiateStreaming(fetch("lut_rs_web_demo.wasm"), {});
+const w = instance.exports;
+const dec = new TextDecoder();
+// Views into wasm memory are rebuilt on every use: memory.grow detaches old ones.
+const msg = () => dec.decode(new Uint8Array(w.memory.buffer, w.msg_ptr(), w.msg_len()));
+const PRESETS = ["Identity", "Invert", "Teal & orange", "Silver B&W", "Cross process",
+                 "Faded film", "Hue shift +40", "Bleach bypass"];
+const S = { info: null, curve: "grey", origin: null };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const fmt = (v) => Number.isInteger(v) ? String(v) : Math.abs(v) >= 1000 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(3) : v.toFixed(4);
+const trio = (a) => a.every((v) => v === a[0]) ? fmt(a[0]) : `${fmt(a[0])} ${fmt(a[1])} ${fmt(a[2])}`;
+
+// ---- loading ------------------------------------------------------------------------------
+function putText(bytes) {
+  const p = w.text_buf(bytes.length);   // may grow memory: take the view after it
+  new Uint8Array(w.memory.buffer, p, bytes.length).set(bytes);
+}
+
+// Parses the text buffer strictly, then leniently (which stays loaded), and fills the page.
+function inspect(origin) {
+  S.origin = origin;
+  const strictRc = w.load_text(1), strictOut = msg();
+  const lenientRc = w.load_text(0), lenientOut = msg();
+  showOrigin();
+  showParsing(strictRc, strictOut, lenientRc, lenientOut);
+  const bytes = new Uint8Array(w.memory.buffer, w.text_ptr(), w.text_len());
+  const head = dec.decode(bytes.subarray(0, 4000)).split("\n").slice(0, 40).join("\n");
+  $("text").textContent = head + (bytes.length > 4000 ? "\n…" : "");
+  const lines = (dec.decode(bytes).match(/\n/g) || []).length + 1;
+  $("fileInfo").innerHTML = `<dl><dt>name</dt><dd>${esc(origin.file)}</dd><dt>bytes</dt><dd>${bytes.length.toLocaleString()}</dd><dt>lines</dt><dd>${lines.toLocaleString()}</dd></dl>`;
+  if (lenientRc !== 0) {
+    S.info = null;
+    for (const id of ["header", "tables", "gpu"]) $(id).innerHTML = '<span class="empty">The file did not parse.</span>';
+    drawCurves(); drawImages();
+    return;
+  }
+  w.details();
+  S.info = JSON.parse(msg());
+  showHeader(); showTables(); showGpu(); drawCurves(); drawImages();
+}
+
+async function inspectFile(file, origin) {
+  putText(new Uint8Array(await file.arrayBuffer()));
+  inspect(origin ?? { kind: "file", file: file.name });
+}
+
+function inspectPreset(id) {
+  w.preset(id, 33);   // bakes, writes and loads; the text buffer holds the written file
+  inspect({ kind: "preset", name: PRESETS[id], file: `${PRESETS[id]}.cube (generated)` });
+}
+
+// ---- the cards ----------------------------------------------------------------------------
+function showOrigin() {
+  const o = S.origin;
+  if (o.kind === "open") {
+    const l = o.lut;
+    $("origin").innerHTML = `<dl>
+      <dt>LUT</dt><dd>${esc(l.name)}</dd>
+      <dt>from</dt><dd>${esc(l.by)}</dd>
+      <dt>licence</dt><dd>${esc(l.license)}</dd>
+      <dt>source</dt><dd><a href="${esc(l.source)}" target="_blank" rel="noopener">repo folder ↗</a> · <a href="${esc(l.url)}" target="_blank" rel="noopener">raw file ↗</a></dd>
+      <dt>group</dt><dd>${esc(l.group)}</dd></dl>
+      <p class="msg">${esc(l.note)}</p>
+      <p class="msg muted">Fetched from the project's repo when you picked it; nothing is copied into this site.
+      Try it on your own image in the <a href="./?lut=${l.id}">CPU demo</a>.</p>`;
+  } else if (o.kind === "preset") {
+    $("origin").innerHTML = `<dl><dt>LUT</dt><dd>${esc(o.name)}</dd><dt>from</dt><dd>this demo</dd></dl>
+      <p class="msg muted">Baked in your browser with <code>Lut3d::bake</code> at 33³, written with <code>write</code> and read back with <code>parse</code>. The look is a formula in the demo's source.</p>`;
+  } else {
+    $("origin").innerHTML = `<dl><dt>LUT</dt><dd>${esc(o.file)}</dd><dt>from</dt><dd>your computer</dd></dl>
+      <p class="msg muted">Read in your browser only; nothing is uploaded.</p>`;
+  }
+}
+
+function showParsing(sRc, sOut, lRc, lOut) {
+  const block = (mode, rc, out, note) => {
+    if (rc !== 0) return `<p><b>${mode}</b>: <span class="bad">refused</span><br><span class="mono">${esc(out)}</span></p>`;
+    const ws = JSON.parse(out).warnings;
+    if (!ws.length) return `<p><b>${mode}</b>: <span class="ok">accepted, no warnings</span></p>`;
+    return `<p><b>${mode}</b>: <span class="warnc">accepted with ${ws.length} warning${ws.length > 1 ? "s" : ""}</span>
+      <ul class="plain mono">${ws.slice(0, 8).map((x) => `<li>${esc(x)}</li>`).join("")}${ws.length > 8 ? `<li>… ${ws.length - 8} more</li>` : ""}</ul></p>`;
+  };
+  $("parsing").innerHTML = block("Strict", sRc, sOut) + block("Lenient", lRc, lOut) +
+    `<p class="msg muted">Strict mode turns most warnings into errors and flags a few things lenient mode accepts silently, such as blank lines. The rest of this page uses the lenient result.</p>`;
+}
+
+function showHeader() {
+  const i = S.info;
+  const rows = [
+    ["title", i.title ?? "—"], ["kind", i.kind], ["dialect", i.dialect],
+    ["encoding", `${i.encoding[0]} → ${i.encoding[1]}`],
+    ["video range", i.videoRange[0] || i.videoRange[1] ? `in ${i.videoRange[0]}, out ${i.videoRange[1]}` : "no"],
+    ["comments", i.comments.length ? i.comments.slice(0, 6).map((c) => `#${c}`).join("\n") + (i.comments.length > 6 ? `\n… ${i.comments.length - 6} more` : "") : "—"],
+    ["other keywords", i.extra.length ? i.extra.map(([k, v]) => `${k} ${v}`).join("\n") : "—"],
+  ];
+  $("header").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd style="white-space:pre-wrap">${esc(v)}</dd>`).join("");
+}
+
+function tableHtml(label, t, dims) {
+  const ident = t.maxFromIdentity === 0 ? "an exact identity" : t.maxFromIdentity < 1e-4 ? `identity to ${fmt(t.maxFromIdentity)}` : fmt(t.maxFromIdentity);
+  return `<p><b>${label}</b></p><dl>
+    <dt>size</dt><dd>${t.size}${dims === 3 ? "³" : ""} · ${t.entries.toLocaleString()} entries</dd>
+    <dt>domain</dt><dd>${trio(t.lo)} → ${trio(t.hi)}</dd>
+    <dt>values</dt><dd>${fmt(t.min)} … ${fmt(t.max)}</dd>
+    <dt>below 0</dt><dd>${t.below0.toLocaleString()}</dd>
+    <dt>above 1</dt><dd>${t.above1.toLocaleString()}</dd>
+    <dt>from identity</dt><dd>${ident}</dd></dl>`;
+}
+
+function showTables() {
+  const i = S.info;
+  $("tables").innerHTML = (i.shaper ? tableHtml("1D shaper (applied first)", i.shaper, 1) : "") +
+    tableHtml(i.kind === "1D" ? "1D table" : "3D table", i.lut, i.kind === "1D" ? 1 : 3) +
+    `<p class="msg muted">"From identity" is the largest distance between a table value and the input at that node.</p>`;
+}
+
+function showGpu() {
+  const i = S.info, id = S.origin.kind === "open" ? `?lut=${S.origin.lut.id}` : "";
+  const rows = [];
+  for (const [kind, fn] of [[0, "to_rgba_f32"], [1, "to_rgba_f16_bits"]]) {
+    if (w.gpu_export(kind) === 0) {
+      const n = JSON.parse(msg()).size;
+      const bytes = (n ** 3) * (kind ? 8 : 16);
+      const size = bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(0)} KiB`;
+      rows.push(`<p><code>${fn}</code>: <span class="ok">ok</span>, ${size}</p>`);
+    } else {
+      rows.push(`<p><code>${fn}</code>: <span class="bad">no</span><br><span class="mono">${esc(msg())}</span></p>`);
+      if (kind === 0) break;
+    }
+  }
+  const link = i.kind === "3D" && S.origin.kind === "open"
+    ? `<p class="msg muted"><a href="gpu.html${id}">Run it in the GPU demo</a> to check CPU/GPU parity value by value.</p>` : "";
+  $("gpu").innerHTML = rows.join("") + link;
+}
+
+// ---- response curves ----------------------------------------------------------------------
+const probe = (r, g, b) => { w.probe(r, g, b, 1); return Array.from(new Float32Array(w.memory.buffer, w.probe_ptr(), 3)); };
+
+function inputDomain() {
+  const t = S.info.shaper ?? S.info.lut;
+  return [t.lo, t.hi];
+}
+
+function drawCurves() {
+  const c = $("curves"), g = c.getContext("2d"), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  if (!S.info) { $("curveNote").textContent = ""; return; }
+  const [lo, hi] = inputDomain(), N = 256, pad = 40;
+  const chans = S.curve === "grey" ? [0, 1, 2] : [+S.curve];
+  const xs = [], ys = [];
+  for (let k = 0; k < N; k++) {
+    const t = k / (N - 1);
+    const at = (ch) => lo[ch] + (hi[ch] - lo[ch]) * t;
+    const mid = (ch) => lo[ch] + (hi[ch] - lo[ch]) * 0.5;
+    const rgb = S.curve === "grey" ? [at(0), at(1), at(2)] : [0, 1, 2].map((ch) => ch === +S.curve ? at(ch) : mid(ch));
+    xs.push(t); ys.push(probe(...rgb));
+  }
+  let yMin = 0, yMax = 1;
+  for (const y of ys) for (const v of y) { if (Number.isFinite(v)) { yMin = Math.min(yMin, v); yMax = Math.max(yMax, v); } }
+  const X = (t) => pad + t * (W - 2 * pad), Y = (v) => H - pad - ((v - yMin) / (yMax - yMin)) * (H - 2 * pad);
+  g.strokeStyle = "#262b36"; g.lineWidth = 1; g.font = "12px ui-monospace, monospace"; g.fillStyle = "#8b93a7";
+  for (let k = 0; k <= 4; k++) {
+    const t = k / 4; g.beginPath(); g.moveTo(X(t), pad); g.lineTo(X(t), H - pad); g.stroke();
+    g.fillText(fmt(lo[0] + (hi[0] - lo[0]) * t), X(t) - 14, H - pad + 16);
+    const v = yMin + (yMax - yMin) * t; g.beginPath(); g.moveTo(pad, Y(v)); g.lineTo(W - pad, Y(v)); g.stroke();
+    g.fillText(fmt(v), 2, Y(v) + 4);
+  }
+  // The identity, for reference (in input units, so it is exact only on a unit domain).
+  g.setLineDash([5, 5]); g.strokeStyle = "#5a6275"; g.beginPath();
+  g.moveTo(X(0), Y(lo[0])); g.lineTo(X(1), Y(hi[0])); g.stroke(); g.setLineDash([]);
+  // Additive blending: where all three channels agree the line is white, and where they
+  // split the colours show which channel went where.
+  const colours = ["#ff0000", "#00ff00", "#0000ff"];
+  g.lineWidth = 2; g.globalCompositeOperation = "lighter";
+  for (const ch of [0, 1, 2]) {
+    g.strokeStyle = colours[ch]; g.globalAlpha = chans.includes(ch) ? 1 : 0.35; g.beginPath();
+    ys.forEach((y, k) => (k ? g.lineTo(X(xs[k]), Y(y[ch])) : g.moveTo(X(xs[k]), Y(y[ch]))));
+    g.stroke();
+  }
+  g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+  $("curveNote").textContent = S.curve === "grey"
+    ? "Input: equal red, green and blue swept across the input domain. Output: each channel through Cube::eval (tetrahedral). A white line means the greys stay neutral; where it splits into colours, the greys are tinted. A curve off the dashed line changes tone."
+    : `Input: ${["red", "green", "blue"][+S.curve]} swept across the domain with the other two held at the middle of theirs. Faint lines are the channels that were held.`;
+}
+
+// ---- before and after -------------------------------------------------------------------
+function hueGrid() {
+  const W = 540, H = 200, c = new OffscreenCanvas(W, H), g = c.getContext("2d");
+  for (let x = 0; x < W; x++) {
+    const gr = g.createLinearGradient(0, 0, 0, H);
+    const hue = (x / W) * 360;
+    gr.addColorStop(0, `hsl(${hue} 90% 8%)`); gr.addColorStop(0.5, `hsl(${hue} 90% 50%)`); gr.addColorStop(1, `hsl(${hue} 90% 94%)`);
+    g.fillStyle = gr; g.fillRect(x, 0, 1, H);
+  }
+  // A grey ramp along the bottom.
+  for (let x = 0; x < W; x++) { const v = Math.round((x / (W - 1)) * 255); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, H - 24, 1, 24); }
+  return g.getImageData(0, 0, W, H);
+}
+
+function graded(img) {
+  const n = img.data.length, p = w.pixel_buf(n);
+  new Uint8Array(w.memory.buffer, p, n).set(img.data);
+  if (w.apply(1, 1) !== 0) return null;
+  return new ImageData(new Uint8ClampedArray(new Uint8Array(w.memory.buffer, w.pixel_buf(n), n)), img.width, img.height);
+}
+
+const HUES = hueGrid();
+const SAMPLE = (() => {
+  const full = sampleImage(), c = new OffscreenCanvas(full.width, full.height);
+  c.getContext("2d").putImageData(full, 0, 0);
+  const W = 540, H = Math.round(full.height * 540 / full.width), s = new OffscreenCanvas(W, H), g = s.getContext("2d");
+  g.drawImage(c, 0, 0, W, H);
+  return g.getImageData(0, 0, W, H);
+})();
+
+function put(id, img) { const c = $(id); c.width = img.width; c.height = img.height; c.getContext("2d").putImageData(img, 0, 0); }
+
+function drawImages() {
+  put("hueBefore", HUES); put("imgBefore", SAMPLE);
+  const a = S.info && graded(HUES), b = S.info && graded(SAMPLE);
+  for (const [id, img, src] of [["hueAfter", a, HUES], ["imgAfter", b, SAMPLE]]) {
+    if (img) put(id, img);
+    else { put(id, src); $(id).getContext("2d").fillStyle = "rgba(0,0,0,.7)"; $(id).getContext("2d").fillRect(0, 0, src.width, src.height); }
+  }
+}
+
+// ---- controls ----------------------------------------------------------------------------
+const clearOpen = mountOpenLuts($("openLuts"), $("openInfo"), async (file) => {
+  const lut = findOpenLut($("openLuts").value);
+  $("presetSel").value = "";
+  await inspectFile(file, { kind: "open", lut, file: file.name });
+});
+PRESETS.forEach((name, i) => { const o = document.createElement("option"); o.value = i; o.textContent = name; $("presetSel").append(o); });
+$("presetSel").onchange = () => { if ($("presetSel").value !== "") { clearOpen(); inspectPreset(+$("presetSel").value); } };
+$("cubeFile").onchange = (e) => { const f = e.target.files[0]; if (f) { clearOpen(); $("presetSel").value = ""; inspectFile(f); } e.target.value = ""; };
+for (const b of $("curveTabs").children) b.onclick = () => {
+  S.curve = b.dataset.c;
+  for (const o of $("curveTabs").children) o.classList.toggle("on", o === b);
+  b.blur(); drawCurves();
+};
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f) { clearOpen(); $("presetSel").value = ""; inspectFile(f); }
+});
+
+// ---- the sample image ------------------------------------------------------------------
+// Drawn here so the demo needs no image asset: a sky, a sun, hills, skin-ish tones, and
+// hue and grey ramps, which show what a look does across the whole gamut.
+function sampleImage() {
+  const W = 1200, H = 720, c = new OffscreenCanvas(W, H), g = c.getContext("2d");
+  let gr = g.createLinearGradient(0, 0, 0, H * 0.62);
+  gr.addColorStop(0, "#1d3f7a"); gr.addColorStop(0.55, "#6fa3d8"); gr.addColorStop(1, "#f3c48a");
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const sun = g.createRadialGradient(820, 330, 10, 820, 330, 260);
+  sun.addColorStop(0, "rgba(255,246,214,1)"); sun.addColorStop(0.15, "rgba(255,214,140,.9)");
+  sun.addColorStop(1, "rgba(255,170,90,0)");
+  g.fillStyle = sun; g.fillRect(0, 0, W, H);
+  const hill = (y, amp, col, ph) => {
+    g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8) g.lineTo(x, y + Math.sin(x / 140 + ph) * amp + Math.sin(x / 47 + ph * 3) * amp * 0.25);
+    g.lineTo(W, H); g.closePath(); g.fillStyle = col; g.fill();
+  };
+  hill(410, 28, "#5f7f6a", 1); hill(450, 22, "#3f6b45", 2.2); hill(500, 18, "#2a4a2c", 4);
+  // Skin-ish and object swatches.
+  const sw = ["#8d5a3b", "#c68863", "#e8b896", "#f1d3bd", "#b33a3a", "#e3c13b", "#3b7fb3", "#7b4fa3",
+              "#2f9e8f", "#e07b39", "#d9d9d0", "#202020"];
+  sw.forEach((col, i) => { g.fillStyle = col; g.fillRect(40 + i * 62, 548, 56, 56); });
+  // Hue ramp and grey ramp.
+  for (let x = 0; x < W - 80; x++) {
+    g.fillStyle = `hsl(${(x / (W - 80)) * 360} 85% 55%)`; g.fillRect(40 + x, 620, 1, 34);
+    const v = Math.round((x / (W - 81)) * 255); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(40 + x, 660, 1, 34);
+  }
+  g.font = "600 44px system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,.92)";
+  g.fillText("lut-rs", 48, 96);
+  g.font = "18px system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,.75)";
+  g.fillText(".cube LUTs · zero dependencies · bit-identical on x86_64, aarch64 and wasm32", 50, 128);
+  return g.getImageData(0, 0, W, H);
+}
+
+
+// Start with the deep-linked LUT, or the first open-source one.
+if (!new URLSearchParams(location.search).get("lut")) {
+  $("openLuts").value = OPEN_LUTS[0].id; $("openLuts").onchange();
+}
+</script>
+</body>
+</html>

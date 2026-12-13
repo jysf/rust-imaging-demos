@@ -25,4 +25,10 @@ redistributable under their licences, fetched from their projects' GitHub repos 
 so nothing is copied here. It covers creative looks (Kdenlive, OBS), a tiny LogC to Rec.709
 camera LUT, a tone mapper, and parser test files with shapers and odd domains.
 
+`inspect.html` shows one LUT in depth: its origin and licence, the header lut-rs parsed,
+each table's size, domain, value range and distance from the identity, the strict and
+lenient results, response curves through `Cube::eval`, a hue and lightness grid before and
+after `apply_u8`, and whether `to_rgba_f32` and `to_rgba_f16_bits` can export it. Every page
+takes `?lut=<id>` to open one of the open-source LUTs directly.
+
 Build and run it from the repo root; see the [README](../README.md).
