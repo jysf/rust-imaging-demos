@@ -93,7 +93,7 @@
       <div class="grp"><span class="lbl">Interpolation</span>
         <span class="seg"><button id="tetra" class="on">tetrahedral</button><button id="tri">trilinear</button></span></div>
       <div class="grp"><span class="lbl">Compare</span>
-        <span class="seg"><button id="cmpSplit" class="on">split</button><button id="cmpOff">graded only</button></span></div>
+        <span class="seg"><button id="cmpSplit" class="on">split</button><button id="cmpOff">with LUT only</button></span></div>
       <div class="chips" id="presets"></div>
     </div>
     <div class="stage" id="stage">
@@ -102,7 +102,7 @@
         <canvas id="before"></canvas>
         <div class="divider" id="divider"></div>
         <span class="tag l" id="tagL">original</span>
-        <span class="tag r" id="tagR">graded</span>
+        <span class="tag r" id="tagR">with LUT</span>
       </div>
     </div>
     <div class="under">
@@ -243,7 +243,7 @@ function afterLoad(rc, label) {
   $("bytes").textContent = `${(bytes.length / 1024).toFixed(0)} KiB`;
   const head = dec.decode(bytes.subarray(0, 2400)).split("\n").slice(0, 24).join("\n");
   $("text").textContent = head + (bytes.length > 2400 ? "\n…" : "");
-  $("tagR").textContent = info.title ?? "graded";
+  $("tagR").textContent = info.title ?? "with LUT";
   if (info.warnings.length) showMsg(`${info.warnings.length} warning(s) in ${S.strict ? "strict" : "lenient"} mode, file still loaded:\n` + info.warnings.slice(0, 6).join("\n"), "warn");
   else showMsg("Parsed with no warnings.", "");
   render();
@@ -298,7 +298,7 @@ $("download").onclick = () => {
 
 // Compare slider and probe.
 const stage = $("stage"), frame = $("frame");
-// What the overlay of the original shows: the split, nothing ("graded only"), or all of it
+// What the overlay of the original shows: the split, nothing ("with LUT only"), or all of it
 // while Space is held.
 S.compare = "split"; S.holding = false;
 function setSplit(f) {

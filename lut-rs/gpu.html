@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>lut-rs on the GPU</title>
 <style>
+  .how { display: flex; gap: 10px; flex-wrap: wrap; padding: 0 24px 6px; font-size: 13px; color: var(--muted); }
+  .how b { color: var(--text); font-weight: 600; }
+  .how span { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
   :root {
     --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e8ee; --muted: #8b93a7;
     --accent: #f0a040; --err: #ff6b6b; --ok: #6bd49a;
@@ -90,9 +93,15 @@
 <body>
 <header>
   <h1><code>lut-rs</code> on the GPU</h1>
-  <p>The table goes to WebGL2 through <code>Lut3d::to_rgba_f32</code> or <code>to_rgba_f16_bits</code>, a shader grades the image, and lut-rs grades the same pixels on the CPU with <code>apply_f32</code>. Every value is checked against the published CPU/GPU tolerance.</p>
+  <p>Your graphics card applies the LUT, and lut-rs applies the same LUT on the CPU. The page compares the two results pixel by pixel, to show that GPU code using lut-rs's exported table gives the colours lut-rs computes. A GPU is what you use for live video; lut-rs on the CPU is the reference.</p>
   <nav><a href="./">CPU demo</a><a href="inspect.html">LUT inspector</a><a href="../">All demos</a><a href="https://github.com/jysf/lut-rs">Source</a></nav>
 </header>
+<div class="how">
+  <span><b>1.</b> lut-rs exports the LUT's table (<code>to_rgba_f32</code> / <code>to_rgba_f16_bits</code>)</span>
+  <span><b>2.</b> A WebGL shader applies it on your GPU</span>
+  <span><b>3.</b> lut-rs applies it on the CPU (<code>apply_f32</code>)</span>
+  <span><b>4.</b> Every colour value is compared</span>
+</div>
 
 <main>
   <section>
@@ -103,14 +112,14 @@
         <button id="webcam">Webcam</button>
         <button id="still" hidden>Back to image</button>
       </div>
-      <div class="grp"><span class="lbl">Table</span>
+      <div class="grp"><span class="lbl">Table on the GPU</span>
         <div class="seg" id="tables">
-          <button data-t="0" class="on">f32 · texel fetch</button>
-          <button data-t="1">f16 · texel fetch</button>
-          <button data-t="2">f16 · hardware filter</button>
+          <button data-t="0" class="on" title="RGBA32F texture, texel fetches, blending in the shader">Full precision</button>
+          <button data-t="1" title="RGBA16F texture, texel fetches, blending in the shader">Half precision</button>
+          <button data-t="2" title="RGBA16F texture sampled with the GPU's own linear filtering">Half + GPU filtering</button>
         </div>
       </div>
-      <div class="grp"><span class="lbl">Interpolation</span>
+      <div class="grp"><span class="lbl">Blending between grid points</span>
         <div class="seg" id="interps">
           <button data-i="1" class="on">tetrahedral</button>
           <button data-i="0">trilinear</button>
@@ -118,9 +127,9 @@
       </div>
       <div class="grp"><span class="lbl">Show</span>
         <div class="seg" id="views">
-          <button data-v="0" class="on">GPU</button>
-          <button data-v="1">CPU</button>
-          <button data-v="2">Error heatmap</button>
+          <button data-v="0" class="on">GPU result</button>
+          <button data-v="1">CPU result</button>
+          <button data-v="2">Difference</button>
         </div>
       </div>
       <div class="chips" id="presets"></div>
@@ -131,18 +140,18 @@
 
   <aside>
     <div class="card">
-      <h2>Parity, CPU vs GPU</h2>
+      <h2>Do the GPU and CPU match?</h2>
       <div id="verdict" class="verdict">–</div>
       <dl class="mono" style="margin-top:8px">
-        <dt>max error</dt><dd id="pmax">–</dd>
-        <dt>mean error</dt><dd id="pmean">–</dd>
-        <dt>over 0.002</dt><dd id="pover">–</dd>
-        <dt>bit-equal</dt><dd id="pexact">–</dd>
-        <dt>worst at</dt><dd id="pworst">–</dd>
+        <dt>largest gap</dt><dd id="pmax">–</dd>
+        <dt>average gap</dt><dd id="pmean">–</dd>
+        <dt>pixels over 0.2%</dt><dd id="pover">–</dd>
+        <dt>exactly equal</dt><dd id="pexact">–</dd>
+        <dt>largest gap at</dt><dd id="pworst">–</dd>
       </dl>
       <div class="legend"></div>
-      <div class="legend-l"><span>0</span><span>1e-6</span><span>1e-4</span><span>0.002</span><span>over</span></div>
-      <p class="msg muted">Error per value is |gpu − cpu| / max(|cpu|, 0.1), the tolerance lut-rs publishes for a shader (DEC-008: at most 0.002, no NaN or infinity).</p>
+      <div class="legend-l"><span>equal</span><span>0.0001%</span><span>0.01%</span><span>0.2%</span><span>over</span></div>
+      <p class="msg muted">The colours of the Difference view. A gap is measured relative to lut-rs's value (or to 0.1 for very dark values). lut-rs promises GPU code that follows its documentation stays within 0.2%, which is far below what an eye can see.</p>
     </div>
     <div class="card">
       <h2>Look</h2>
@@ -155,12 +164,12 @@
       <div id="lmsg" class="msg"></div>
     </div>
     <div class="card">
-      <h2>Table on the GPU</h2>
+      <h2>The LUT on the GPU</h2>
       <dl class="mono">
         <dt>texture</dt><dd id="tfmt">–</dd>
         <dt>size</dt><dd id="tsize">–</dd>
-        <dt>domain</dt><dd id="tdom">–</dd>
-        <dt>export</dt><dd id="texp">–</dd>
+        <dt>input range</dt><dd id="tdom">–</dd>
+        <dt>time</dt><dd id="texp">–</dd>
       </dl>
       <p class="msg muted" id="tnote"></p>
     </div>
@@ -340,15 +349,15 @@ function exportTable() {
   const t2 = performance.now();
   S.lut = info;
   const fn = kind === 0 ? "to_rgba_f32" : "to_rgba_f16_bits";
-  $("tfmt").textContent = `${kind === 0 ? "RGBA32F" : "RGBA16F"}, ${S.table === 2 ? "LINEAR" : "NEAREST"}`;
+  $("tfmt").textContent = `${kind === 0 ? "32-bit float (RGBA32F)" : "16-bit float (RGBA16F)"}${S.table === 2 ? ", GPU filtering" : ""}`;
   $("tsize").textContent = `${n}³ · ${((data.byteLength) / 1024).toFixed(0)} KiB`;
-  $("tdom").textContent = `[${info.lo.join(", ")}] → [${info.hi.join(", ")}]`;
-  $("texp").textContent = `${fn} ${(t1 - t0).toFixed(1)} ms · upload ${(t2 - t1).toFixed(1)} ms`;
+  $("tdom").textContent = info.lo.every((v) => v === 0) && info.hi.every((v) => v === 1) ? "0 to 1" : `${info.lo.join(" / ")} to ${info.hi.join(" / ")}`;
+  $("texp").textContent = `export (${fn}) ${(t1 - t0).toFixed(1)} ms, upload ${(t2 - t1).toFixed(1)} ms`;
   $("tnote").textContent = S.table === 2
-    ? "Hardware filtering is always trilinear (so is the CPU reference here). Common GPUs quantise its weights to about 8 bits, so lut-rs does not promise the tolerance on this path: whether it passes depends on the GPU and the table."
+    ? "The GPU's own filtering blends the grid points (always trilinear, so the CPU uses trilinear here too). It is the fastest path, but many GPUs blend with only about 8 bits of precision, so lut-rs does not promise the 0.2% match here: it depends on your GPU and the LUT."
     : S.table === 1
-    ? "binary16 keeps 11 significant bits: fine for ordinary tables, but a table with large entries can exceed the tolerance, and lut-rs documents why."
-    : "The recommended path: integer texel fetches and the interpolation done in the shader, the way Lut3d::eval does it.";
+    ? "Half the memory. Half-precision numbers keep about 3 decimal digits: enough for ordinary LUTs, but one with very large values can miss the 0.2% match, as lut-rs's documentation explains."
+    : "The path lut-rs recommends: the shader reads the grid points exactly and blends them itself, the way lut-rs does on the CPU.";
   S.cpuFresh = false;
 }
 
@@ -422,7 +431,7 @@ async function startVideo(setup) {
   try { await setup(v); await v.play(); }
   catch (e) { $("hint").textContent = `Could not start the video: ${e.message}`; return; }
   S.video = v; $("still").hidden = false;
-  $("hint").textContent = "Live: every frame is graded on the GPU. Show CPU or the heatmap to run lut-rs on the CPU every frame too.";
+  $("hint").textContent = "Live: the GPU applies the LUT to every frame. Pick CPU result or Difference to make lut-rs process every frame on the CPU too, and watch the frame rate.";
   const tick = () => {
     if (S.video !== v) return;
     if (v.videoWidth) {
@@ -500,8 +509,8 @@ function perf(gpuMs, cpuMs) {
     S.frames.push(now); while (S.frames.length && now - S.frames[0] > 1000) S.frames.shift();
     parts.push(`${S.frames.length} fps`);
   }
-  if (gpuMs !== null) parts.push(`GPU grade + readback ${gpuMs.toFixed(1)} ms`);
-  if (cpuMs !== null) parts.push(`CPU apply_f32 ${cpuMs.toFixed(1)} ms`);
+  if (gpuMs !== null) parts.push(`GPU ${gpuMs.toFixed(1)} ms (including copying the result back)`);
+  if (cpuMs !== null) parts.push(`CPU, lut-rs ${cpuMs.toFixed(1)} ms`);
   if (gpuMs !== null || cpuMs !== null || S.video) $("perf").textContent = parts.join(" · ");
 }
 
@@ -524,14 +533,15 @@ function parity(gpu, cpu, W) {
   const values = (n / 4) * 3, pixels = n / 4;
   const ok = max <= TOL && bad === 0;
   $("verdict").className = "verdict " + (ok ? "ok" : "bad");
-  $("verdict").textContent = ok ? "Within tolerance: every value ≤ 0.002" : "Outside tolerance";
-  $("pmax").textContent = max.toExponential(2) + (bad ? ` · ${bad} non-finite` : "");
-  $("pmean").textContent = (sum / values).toExponential(2);
+  $("verdict").textContent = ok ? "Yes: every colour value is within 0.2% of lut-rs" : "No: some values are more than 0.2% off";
+  const pct = (v) => (v === 0 ? "0%" : `${(v * 100).toPrecision(2)}%`);
+  $("pmax").textContent = pct(max) + (bad ? ` · ${bad} not a number` : "");
+  $("pmean").textContent = pct(sum / values);
   $("pover").textContent = `${over} of ${pixels} pixels (${(100 * over / pixels).toFixed(2)}%)`;
-  $("pexact").textContent = `${(100 * exact / values).toFixed(1)}% of values`;
+  $("pexact").textContent = `${(100 * exact / values).toFixed(1)}% of values, to the last bit`;
   const p = Math.floor(worst / 4), ch = "RGB"[worst % 4], x = p % W, y = Math.floor(p / W);
   const fmt = (a) => Array.from(a.subarray(p * 4, p * 4 + 3), (v) => v.toFixed(6)).join(" ");
-  $("pworst").textContent = `(${x}, ${y}) ${ch}\ncpu ${fmt(cpu)}\ngpu ${fmt(gpu)}`;
+  $("pworst").textContent = `pixel (${x}, ${y}), ${{ R: "red", G: "green", B: "blue" }[ch]}\nCPU ${fmt(cpu)}\nGPU ${fmt(gpu)}`;
   $("pworst").style.whiteSpace = "pre";
 }
 

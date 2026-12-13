@@ -90,12 +90,29 @@
   a { color: var(--accent); }
   ul.plain { margin: 4px 0 0; padding-left: 18px; }
   .empty { color: var(--muted); }
+
+  .hero { grid-column: 1 / -1; }
+  .hero h3 { font-size: 22px; margin: 0 0 2px; }
+  .hero .by { color: var(--muted); margin: 0 0 14px; }
+  .facts { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 6px; }
+  .facts li { padding-left: 24px; position: relative; }
+  .facts li::before { position: absolute; left: 0; width: 18px; text-align: center; }
+  .facts li.ok::before { content: "✓"; color: var(--ok); } .facts li.warn::before { content: "!"; color: var(--accent); font-weight: 700; }
+  .facts li.bad::before { content: "✕"; color: var(--err); } .facts li.info::before { content: "•"; color: var(--muted); }
+  .facts li.ok, .facts li.warn, .facts li.bad { color: var(--text); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .two, .pair { grid-template-columns: 1fr; } }
+  details.tech { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  details.tech summary { cursor: pointer; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+  details.tech .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 14px; }
+  details.tech h4 { margin: 0 0 6px; font-size: 13px; }
+  .help { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
 </style>
 </head>
 <body>
 <header>
   <h1><code>lut-rs</code> LUT inspector</h1>
-  <p>Everything lut-rs can tell you about a <code>.cube</code> file: where it came from, what is in it, how both parse modes read it, what it does to colours, and whether it can go to the GPU.</p>
+  <p>Pick a LUT, or drop in your own <code>.cube</code> file, to see what it does to colours and what lut-rs finds inside it.</p>
   <nav><a href="./">CPU demo</a><a href="gpu.html">GPU demo</a><a href="../">All demos</a><a href="https://github.com/jysf/lut-rs">Source</a></nav>
 </header>
 
@@ -108,33 +125,45 @@
 <div id="openInfo" hidden></div>
 
 <main class="ins">
-  <div class="card"><h2>Origin</h2><div id="origin" class="empty">Pick a LUT above.</div></div>
-  <div class="card"><h2>Header</h2><dl id="header" class="mono"></dl></div>
-  <div class="card"><h2>Tables</h2><div id="tables" class="mono"></div></div>
-  <div class="card"><h2>Parsing</h2><div id="parsing"></div></div>
-
-  <div class="card wide">
-    <h2>Response curves</h2>
-    <div class="tabs" id="curveTabs">
-      <button data-c="grey" class="on">Grey ramp</button><button data-c="0">Red only</button>
-      <button data-c="1">Green only</button><button data-c="2">Blue only</button>
+  <section class="card hero">
+    <h3 id="name">–</h3>
+    <p class="by" id="by"></p>
+    <ul class="facts" id="facts"></ul>
+    <div class="pair">
+      <div><canvas id="imgBefore"></canvas><p class="cap">Original</p></div>
+      <div><canvas id="imgAfter"></canvas><p class="cap">With this LUT</p></div>
     </div>
-    <canvas id="curves" class="plot" width="1100" height="360"></canvas>
-    <p class="msg muted" id="curveNote"></p>
-  </div>
+  </section>
 
-  <div class="card wide">
+  <section class="card wide">
     <h2>What it does to colours</h2>
     <div class="pair">
-      <div><canvas id="hueBefore"></canvas><p class="cap">Every hue (across) from dark to light (down), before</p></div>
-      <div><canvas id="hueAfter"></canvas><p class="cap">After, through <code>Cube::apply_u8</code>, tetrahedral</p></div>
-      <div><canvas id="imgBefore"></canvas><p class="cap">Sample image, before</p></div>
-      <div><canvas id="imgAfter"></canvas><p class="cap">After</p></div>
+      <div><canvas id="hueBefore"></canvas><p class="cap">Every hue (left to right), dark to light (top to bottom), with a grey ramp at the bottom</p></div>
+      <div><canvas id="hueAfter"></canvas><p class="cap">The same chart with this LUT</p></div>
     </div>
-  </div>
+  </section>
 
-  <div class="card"><h2>On the GPU</h2><div id="gpu"></div></div>
-  <div class="card"><h2>File</h2><div id="fileInfo" class="mono"></div><pre id="text"></pre></div>
+  <section class="card wide">
+    <h2>Tone and colour curves</h2>
+    <div class="tabs" id="curveTabs">
+      <button data-c="grey" class="on">Greys</button><button data-c="0">Reds</button>
+      <button data-c="1">Greens</button><button data-c="2">Blues</button>
+    </div>
+    <canvas id="curves" class="plot" width="1100" height="340"></canvas>
+    <p class="help" id="curveNote"></p>
+  </section>
+
+  <details class="tech" id="tech">
+    <summary>Technical details</summary>
+    <div class="grid">
+      <div><h4>Where it came from</h4><div id="origin"></div></div>
+      <div><h4>Tables</h4><div id="tables" class="mono"></div></div>
+      <div><h4>Parsing</h4><div id="parsing"></div></div>
+      <div><h4>Header</h4><dl id="header" class="mono"></dl></div>
+      <div><h4>GPU export</h4><div id="gpu"></div></div>
+      <div><h4>File</h4><div id="fileInfo" class="mono"></div><pre id="text"></pre></div>
+    </div>
+  </details>
 </main>
 
 <script type="module">
@@ -147,10 +176,11 @@ const dec = new TextDecoder();
 const msg = () => dec.decode(new Uint8Array(w.memory.buffer, w.msg_ptr(), w.msg_len()));
 const PRESETS = ["Identity", "Invert", "Teal & orange", "Silver B&W", "Cross process",
                  "Faded film", "Hue shift +40", "Bleach bypass"];
-const S = { info: null, curve: "grey", origin: null };
+const S = { info: null, curve: "grey", origin: null, parse: null, gpu: null };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const fmt = (v) => Number.isInteger(v) ? String(v) : Math.abs(v) >= 1000 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(3) : v.toFixed(4);
-const trio = (a) => a.every((v) => v === a[0]) ? fmt(a[0]) : `${fmt(a[0])} ${fmt(a[1])} ${fmt(a[2])}`;
+const fmt = (v) => Number.isInteger(v) ? String(v) : Math.abs(v) >= 1000 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(2) : String(+v.toFixed(4));
+const trio = (a) => a.every((v) => v === a[0]) ? fmt(a[0]) : a.map(fmt).join(" / ");
+const plural = (n, one, many = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 // ---- loading ------------------------------------------------------------------------------
 function putText(bytes) {
@@ -161,24 +191,15 @@ function putText(bytes) {
 // Parses the text buffer strictly, then leniently (which stays loaded), and fills the page.
 function inspect(origin) {
   S.origin = origin;
-  const strictRc = w.load_text(1), strictOut = msg();
-  const lenientRc = w.load_text(0), lenientOut = msg();
-  showOrigin();
-  showParsing(strictRc, strictOut, lenientRc, lenientOut);
-  const bytes = new Uint8Array(w.memory.buffer, w.text_ptr(), w.text_len());
-  const head = dec.decode(bytes.subarray(0, 4000)).split("\n").slice(0, 40).join("\n");
-  $("text").textContent = head + (bytes.length > 4000 ? "\n…" : "");
-  const lines = (dec.decode(bytes).match(/\n/g) || []).length + 1;
-  $("fileInfo").innerHTML = `<dl><dt>name</dt><dd>${esc(origin.file)}</dd><dt>bytes</dt><dd>${bytes.length.toLocaleString()}</dd><dt>lines</dt><dd>${lines.toLocaleString()}</dd></dl>`;
-  if (lenientRc !== 0) {
-    S.info = null;
-    for (const id of ["header", "tables", "gpu"]) $(id).innerHTML = '<span class="empty">The file did not parse.</span>';
-    drawCurves(); drawImages();
-    return;
+  const strict = { rc: w.load_text(1) }; strict.out = msg();
+  const lenient = { rc: w.load_text(0) }; lenient.out = msg();
+  S.parse = { strict, lenient };
+  S.info = null; S.gpu = null;
+  if (lenient.rc === 0) {
+    w.details(); S.info = JSON.parse(msg());
+    S.gpu = [0, 1].map((kind) => ({ ok: w.gpu_export(kind) === 0, out: msg() }));
   }
-  w.details();
-  S.info = JSON.parse(msg());
-  showHeader(); showTables(); showGpu(); drawCurves(); drawImages();
+  showHero(); drawImages(); drawCurves(); showTech();
 }
 
 async function inspectFile(file, origin) {
@@ -191,155 +212,196 @@ function inspectPreset(id) {
   inspect({ kind: "preset", name: PRESETS[id], file: `${PRESETS[id]}.cube (generated)` });
 }
 
-// ---- the cards ----------------------------------------------------------------------------
-function showOrigin() {
+// ---- the summary --------------------------------------------------------------------------
+const isUnit = (t) => t.lo.every((v) => v === 0) && t.hi.every((v) => v === 1);
+const warningsOf = (r) => (r.rc === 0 ? JSON.parse(r.out).warnings : []);
+
+function facts() {
+  const out = [], i = S.info, { strict, lenient } = S.parse;
+  if (lenient.rc !== 0) {
+    out.push(["bad", `lut-rs cannot read this file: ${lenient.out}`]);
+    return out;
+  }
+  // What kind of table.
+  const n = i.lut.size;
+  if (i.kind === "3D") out.push(["info", `A 3D LUT: a ${n} × ${n} × ${n} grid of ${plural(i.lut.entries, "colour")}. Colours between grid points are blended.`]);
+  else if (i.kind === "1D") out.push(["info", `A 1D LUT: one curve per channel, ${n} points each. It can change tone and colour balance, but it cannot shift one hue without the others.`]);
+  else out.push(["info", `A 1D curve of ${i.shaper.size} points applied first, then a ${n} × ${n} × ${n} 3D grid. The curve spreads the input out before the grid looks it up.`]);
+  // How strong.
+  const first = i.shaper ?? i.lut;
+  const span = Math.max(...first.hi.map((h, c) => h - first.lo[c]));
+  const change = i.kind === "3D" || i.kind === "1D" ? i.lut.maxFromIdentity / span : null;
+  if (change !== null) {
+    if (change < 0.005) out.push(["info", "It barely changes anything: most likely an identity or test table."]);
+    else if (change < 0.15) out.push(["info", "A subtle change: no colour moves far."]);
+    else if (change < 0.4) out.push(["info", "A clear change to colour and tone."]);
+    else out.push(["info", "A strong change: some colours move a long way."]);
+  }
+  // What input it expects.
+  const tables = [i.shaper, i.lut].filter(Boolean);
+  if (tables.every(isUnit)) out.push(["info", "It takes input from 0 to 1, the range of an ordinary image file."]);
+  else out.push(["warn", `It expects input from ${trio(first.lo)} to ${trio(first.hi)}, not an ordinary 0 to 1 image (log or HDR footage, for example), so the pictures below may look wrong.`]);
+  // Values outside 0..1.
+  const outside = tables.reduce((a, t) => a + t.below0 + t.above1, 0);
+  if (outside) out.push(["info", `${plural(outside, "output value")} fall outside 0 to 1. lut-rs keeps them exactly; a screen clips them.`]);
+  // Parsing.
+  const sw = warningsOf(strict), lw = warningsOf(lenient);
+  if (strict.rc !== 0) out.push(["warn", `Strict parsing refuses it (${strict.out}); lenient parsing accepts it.`]);
+  else if (sw.length) out.push(["warn", `Lenient parsing accepts it; strict parsing also accepts it but flags ${plural(sw.length, "issue")}, such as ${sw[0].replace(/^.*?warning: /, "")} (${sw[0].split(":")[0]}).`]);
+  else if (lw.length) out.push(["warn", `Accepted with ${plural(lw.length, "warning")}.`]);
+  else out.push(["ok", "A clean file: lut-rs reads it in both strict and lenient mode with no warnings."]);
+  // GPU.
+  if (S.gpu[0].ok && S.gpu[1].ok) out.push(["ok", "Ready for the GPU: lut-rs exports it at full and half precision."]);
+  else if (S.gpu[0].ok) out.push(["warn", "Ready for the GPU at full precision; at half precision a value is too large."]);
+  else if (i.kind === "1D") out.push(["info", "Not for the GPU export: lut-rs exports 3D grids only."]);
+  else out.push(["info", "Not on the GPU yet: lut-rs v0.1 exports the 3D grid but not the 1D curve in front of it."]);
+  return out;
+}
+
+function showHero() {
   const o = S.origin;
   if (o.kind === "open") {
     const l = o.lut;
-    $("origin").innerHTML = `<dl>
-      <dt>LUT</dt><dd>${esc(l.name)}</dd>
-      <dt>from</dt><dd>${esc(l.by)}</dd>
-      <dt>licence</dt><dd>${esc(l.license)}</dd>
-      <dt>source</dt><dd><a href="${esc(l.source)}" target="_blank" rel="noopener">repo folder ↗</a> · <a href="${esc(l.url)}" target="_blank" rel="noopener">raw file ↗</a></dd>
-      <dt>group</dt><dd>${esc(l.group)}</dd></dl>
-      <p class="msg">${esc(l.note)}</p>
-      <p class="msg muted">Fetched from the project's repo when you picked it; nothing is copied into this site.
-      Try it on your own image in the <a href="./?lut=${l.id}">CPU demo</a>.</p>`;
+    $("name").textContent = l.name;
+    $("by").innerHTML = `From ${esc(l.by)} · ${esc(l.license)} · <a href="${esc(l.source)}" target="_blank" rel="noopener">source ↗</a>`;
   } else if (o.kind === "preset") {
-    $("origin").innerHTML = `<dl><dt>LUT</dt><dd>${esc(o.name)}</dd><dt>from</dt><dd>this demo</dd></dl>
-      <p class="msg muted">Baked in your browser with <code>Lut3d::bake</code> at 33³, written with <code>write</code> and read back with <code>parse</code>. The look is a formula in the demo's source.</p>`;
+    $("name").textContent = o.name;
+    $("by").textContent = "A built-in look, generated in your browser by lut-rs";
   } else {
-    $("origin").innerHTML = `<dl><dt>LUT</dt><dd>${esc(o.file)}</dd><dt>from</dt><dd>your computer</dd></dl>
-      <p class="msg muted">Read in your browser only; nothing is uploaded.</p>`;
+    $("name").textContent = o.file;
+    $("by").textContent = "Your file, read in your browser only";
   }
+  const list = facts();
+  if (o.kind === "open" && o.lut.note) list.push(["info", o.lut.note]);
+  $("facts").innerHTML = list.map(([cls, text]) => `<li class="${cls}">${esc(text)}</li>`).join("");
 }
 
-function showParsing(sRc, sOut, lRc, lOut) {
-  const block = (mode, rc, out, note) => {
-    if (rc !== 0) return `<p><b>${mode}</b>: <span class="bad">refused</span><br><span class="mono">${esc(out)}</span></p>`;
-    const ws = JSON.parse(out).warnings;
+// ---- technical details ----------------------------------------------------------------------
+function showTech() {
+  const o = S.origin;
+  if (o.kind === "open") {
+    const l = o.lut;
+    $("origin").innerHTML = `<dl><dt>project</dt><dd>${esc(l.by)}</dd><dt>licence</dt><dd>${esc(l.license)}</dd>
+      <dt>links</dt><dd><a href="${esc(l.source)}" target="_blank" rel="noopener">repo folder ↗</a> · <a href="${esc(l.url)}" target="_blank" rel="noopener">raw file ↗</a></dd></dl>
+      <p class="help">Fetched from the project's repo when you picked it; this site copies nothing.
+      Try it on your own image in the <a href="./?lut=${l.id}">CPU demo</a>${S.info && S.info.kind === "3D" ? `, or check it on your graphics card in the <a href="gpu.html?lut=${l.id}">GPU demo</a>` : ""}.</p>`;
+  } else {
+    $("origin").innerHTML = `<p>${o.kind === "preset" ? "Baked by <code>Lut3d::bake</code> at 33³, written with <code>write</code> and read back with <code>parse</code>." : "Read from your computer; nothing is uploaded."}</p>`;
+  }
+  const bytes = new Uint8Array(w.memory.buffer, w.text_ptr(), w.text_len());
+  const head = dec.decode(bytes.subarray(0, 4000)).split("\n").slice(0, 40).join("\n");
+  $("text").textContent = head + (bytes.length > 4000 ? "\n…" : "");
+  $("fileInfo").innerHTML = `<dl><dt>name</dt><dd>${esc(o.file)}</dd><dt>size</dt><dd>${bytes.length.toLocaleString()} bytes</dd></dl>`;
+
+  const block = (mode, r) => {
+    if (r.rc !== 0) return `<p><b>${mode}</b>: <span class="bad">refused</span><br><span class="mono">${esc(r.out)}</span></p>`;
+    const ws = warningsOf(r);
     if (!ws.length) return `<p><b>${mode}</b>: <span class="ok">accepted, no warnings</span></p>`;
-    return `<p><b>${mode}</b>: <span class="warnc">accepted with ${ws.length} warning${ws.length > 1 ? "s" : ""}</span>
-      <ul class="plain mono">${ws.slice(0, 8).map((x) => `<li>${esc(x)}</li>`).join("")}${ws.length > 8 ? `<li>… ${ws.length - 8} more</li>` : ""}</ul></p>`;
+    return `<p><b>${mode}</b>: <span class="warnc">accepted, ${plural(ws.length, "warning")}</span></p>
+      <ul class="plain mono">${ws.slice(0, 8).map((x) => `<li>${esc(x)}</li>`).join("")}${ws.length > 8 ? `<li>… ${ws.length - 8} more</li>` : ""}</ul>`;
   };
-  $("parsing").innerHTML = block("Strict", sRc, sOut) + block("Lenient", lRc, lOut) +
-    `<p class="msg muted">Strict mode turns most warnings into errors and flags a few things lenient mode accepts silently, such as blank lines. The rest of this page uses the lenient result.</p>`;
-}
+  $("parsing").innerHTML = block("Strict", S.parse.strict) + block("Lenient", S.parse.lenient) +
+    `<p class="help">Strict mode turns most warnings into errors, and flags a few things lenient mode accepts silently, such as blank lines.</p>`;
 
-function showHeader() {
-  const i = S.info;
-  const rows = [
-    ["title", i.title ?? "—"], ["kind", i.kind], ["dialect", i.dialect],
-    ["encoding", `${i.encoding[0]} → ${i.encoding[1]}`],
-    ["video range", i.videoRange[0] || i.videoRange[1] ? `in ${i.videoRange[0]}, out ${i.videoRange[1]}` : "no"],
-    ["comments", i.comments.length ? i.comments.slice(0, 6).map((c) => `#${c}`).join("\n") + (i.comments.length > 6 ? `\n… ${i.comments.length - 6} more` : "") : "—"],
-    ["other keywords", i.extra.length ? i.extra.map(([k, v]) => `${k} ${v}`).join("\n") : "—"],
-  ];
-  $("header").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd style="white-space:pre-wrap">${esc(v)}</dd>`).join("");
-}
-
-function tableHtml(label, t, dims) {
-  const ident = t.maxFromIdentity === 0 ? "an exact identity" : t.maxFromIdentity < 1e-4 ? `identity to ${fmt(t.maxFromIdentity)}` : fmt(t.maxFromIdentity);
-  return `<p><b>${label}</b></p><dl>
-    <dt>size</dt><dd>${t.size}${dims === 3 ? "³" : ""} · ${t.entries.toLocaleString()} entries</dd>
-    <dt>domain</dt><dd>${trio(t.lo)} → ${trio(t.hi)}</dd>
-    <dt>values</dt><dd>${fmt(t.min)} … ${fmt(t.max)}</dd>
-    <dt>below 0</dt><dd>${t.below0.toLocaleString()}</dd>
-    <dt>above 1</dt><dd>${t.above1.toLocaleString()}</dd>
-    <dt>from identity</dt><dd>${ident}</dd></dl>`;
-}
-
-function showTables() {
-  const i = S.info;
-  $("tables").innerHTML = (i.shaper ? tableHtml("1D shaper (applied first)", i.shaper, 1) : "") +
-    tableHtml(i.kind === "1D" ? "1D table" : "3D table", i.lut, i.kind === "1D" ? 1 : 3) +
-    `<p class="msg muted">"From identity" is the largest distance between a table value and the input at that node.</p>`;
-}
-
-function showGpu() {
-  const i = S.info, id = S.origin.kind === "open" ? `?lut=${S.origin.lut.id}` : "";
-  const rows = [];
-  for (const [kind, fn] of [[0, "to_rgba_f32"], [1, "to_rgba_f16_bits"]]) {
-    if (w.gpu_export(kind) === 0) {
-      const n = JSON.parse(msg()).size;
-      const bytes = (n ** 3) * (kind ? 8 : 16);
-      const size = bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(0)} KiB`;
-      rows.push(`<p><code>${fn}</code>: <span class="ok">ok</span>, ${size}</p>`);
-    } else {
-      rows.push(`<p><code>${fn}</code>: <span class="bad">no</span><br><span class="mono">${esc(msg())}</span></p>`);
-      if (kind === 0) break;
-    }
+  if (!S.info) {
+    for (const id of ["header", "tables", "gpu"]) $(id).innerHTML = '<span class="empty">The file did not parse.</span>';
+    return;
   }
-  const link = i.kind === "3D" && S.origin.kind === "open"
-    ? `<p class="msg muted"><a href="gpu.html${id}">Run it in the GPU demo</a> to check CPU/GPU parity value by value.</p>` : "";
-  $("gpu").innerHTML = rows.join("") + link;
+  const i = S.info;
+  // Only the fields the file actually has.
+  const rows = [["kind", i.kind], ["dialect", i.dialect]];
+  if (i.title) rows.push(["title", i.title]);
+  if (i.encoding[0] !== "unknown" || i.encoding[1] !== "unknown") rows.push(["encoding", `${i.encoding[0]} → ${i.encoding[1]}`]);
+  if (i.videoRange[0] || i.videoRange[1]) rows.push(["video range", `in ${i.videoRange[0]}, out ${i.videoRange[1]}`]);
+  if (i.comments.length) rows.push(["comments", i.comments.slice(0, 6).map((c) => `#${c}`).join("\n") + (i.comments.length > 6 ? `\n… ${i.comments.length - 6} more` : "")]);
+  if (i.extra.length) rows.push(["other keywords", i.extra.map(([k, v]) => `${k} ${v}`).join("\n")]);
+  $("header").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd style="white-space:pre-wrap">${esc(v)}</dd>`).join("") +
+    `<dt></dt><dd class="help">Fields the file leaves out are not listed.</dd>`;
+
+  const table = (label, t, dims) => `<p><b>${label}</b></p><dl>
+    <dt>size</dt><dd>${t.size}${dims === 3 ? "³" : ""} (${t.entries.toLocaleString()} entries)</dd>
+    <dt>input range</dt><dd>${trio(t.lo)} to ${trio(t.hi)}</dd>
+    <dt>output range</dt><dd>${fmt(t.min)} to ${fmt(t.max)}</dd>
+    <dt>below 0 / above 1</dt><dd>${t.below0.toLocaleString()} / ${t.above1.toLocaleString()}</dd>
+    <dt>largest change</dt><dd>${fmt(t.maxFromIdentity)}</dd></dl>`;
+  $("tables").innerHTML = (i.shaper ? table("1D curve (applied first)", i.shaper, 1) : "") +
+    table(i.kind === "1D" ? "1D table" : "3D grid", i.lut, i.kind === "1D" ? 1 : 3) +
+    `<p class="help">"Largest change" is the furthest any entry sits from the input it was looked up with: 0 means the table does nothing.</p>`;
+
+  $("gpu").innerHTML = [["to_rgba_f32", "full precision"], ["to_rgba_f16_bits", "half precision"]].map(([fn, what], k) => {
+    const r = S.gpu[k];
+    if (!r.ok) return `<p><code>${fn}</code> (${what}): <span class="bad">no</span><br><span class="help">${esc(r.out)}</span></p>`;
+    const n = JSON.parse(r.out).size, b = (n ** 3) * (k ? 8 : 16);
+    return `<p><code>${fn}</code> (${what}): <span class="ok">ok</span>, ${b < 1024 ? `${b} bytes` : `${(b / 1024).toFixed(0)} KiB`}</p>`;
+  }).join("");
 }
 
-// ---- response curves ----------------------------------------------------------------------
+// ---- curves -------------------------------------------------------------------------------
 const probe = (r, g, b) => { w.probe(r, g, b, 1); return Array.from(new Float32Array(w.memory.buffer, w.probe_ptr(), 3)); };
 
-function inputDomain() {
-  const t = S.info.shaper ?? S.info.lut;
-  return [t.lo, t.hi];
+// Round numbers for the axis, a little past the data.
+function niceRange(lo, hi) {
+  const step = [0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000].find((s) => (hi - lo) / s <= 6) ?? 1000;
+  return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step };
 }
 
 function drawCurves() {
   const c = $("curves"), g = c.getContext("2d"), W = c.width, H = c.height;
   g.clearRect(0, 0, W, H);
   if (!S.info) { $("curveNote").textContent = ""; return; }
-  const [lo, hi] = inputDomain(), N = 256, pad = 40;
-  const chans = S.curve === "grey" ? [0, 1, 2] : [+S.curve];
-  const xs = [], ys = [];
+  const t0 = S.info.shaper ?? S.info.lut, lo = t0.lo, hi = t0.hi, N = 256, pad = 46;
+  const ys = [];
   for (let k = 0; k < N; k++) {
     const t = k / (N - 1);
-    const at = (ch) => lo[ch] + (hi[ch] - lo[ch]) * t;
-    const mid = (ch) => lo[ch] + (hi[ch] - lo[ch]) * 0.5;
-    const rgb = S.curve === "grey" ? [at(0), at(1), at(2)] : [0, 1, 2].map((ch) => ch === +S.curve ? at(ch) : mid(ch));
-    xs.push(t); ys.push(probe(...rgb));
+    const at = (ch) => lo[ch] + (hi[ch] - lo[ch]) * t, mid = (ch) => (lo[ch] + hi[ch]) / 2;
+    ys.push(probe(...(S.curve === "grey" ? [0, 1, 2].map(at) : [0, 1, 2].map((ch) => (ch === +S.curve ? at(ch) : mid(ch))))));
   }
-  let yMin = 0, yMax = 1;
-  for (const y of ys) for (const v of y) { if (Number.isFinite(v)) { yMin = Math.min(yMin, v); yMax = Math.max(yMax, v); } }
-  const X = (t) => pad + t * (W - 2 * pad), Y = (v) => H - pad - ((v - yMin) / (yMax - yMin)) * (H - 2 * pad);
-  g.strokeStyle = "#262b36"; g.lineWidth = 1; g.font = "12px ui-monospace, monospace"; g.fillStyle = "#8b93a7";
-  for (let k = 0; k <= 4; k++) {
-    const t = k / 4; g.beginPath(); g.moveTo(X(t), pad); g.lineTo(X(t), H - pad); g.stroke();
-    g.fillText(fmt(lo[0] + (hi[0] - lo[0]) * t), X(t) - 14, H - pad + 16);
-    const v = yMin + (yMax - yMin) * t; g.beginPath(); g.moveTo(pad, Y(v)); g.lineTo(W - pad, Y(v)); g.stroke();
-    g.fillText(fmt(v), 2, Y(v) + 4);
+  let yMin = Math.min(0, lo[0]), yMax = Math.max(1, hi[0]);
+  for (const y of ys) for (const v of y) if (Number.isFinite(v)) { yMin = Math.min(yMin, v); yMax = Math.max(yMax, v); }
+  const ry = niceRange(yMin, yMax), rx = niceRange(lo[0], hi[0]);
+  const X = (t) => pad + t * (W - 2 * pad), Y = (v) => H - pad - ((v - ry.lo) / (ry.hi - ry.lo)) * (H - 2 * pad);
+  const Xv = (v) => X((v - lo[0]) / (hi[0] - lo[0]));
+  g.strokeStyle = "#262b36"; g.lineWidth = 1; g.font = "13px ui-sans-serif, system-ui, sans-serif"; g.fillStyle = "#8b93a7";
+  for (let v = ry.lo; v <= ry.hi + 1e-9; v += ry.step) {
+    g.beginPath(); g.moveTo(pad, Y(v)); g.lineTo(W - pad, Y(v)); g.stroke();
+    g.fillText(fmt(+v.toFixed(4)), 6, Y(v) + 4);
   }
-  // The identity, for reference (in input units, so it is exact only on a unit domain).
+  for (let v = Math.max(rx.lo, lo[0]); v <= hi[0] + 1e-9; v += rx.step) {
+    g.beginPath(); g.moveTo(Xv(v), pad / 2); g.lineTo(Xv(v), H - pad); g.stroke();
+    g.fillText(fmt(+v.toFixed(4)), Xv(v) - 8, H - pad + 18);
+  }
+  g.fillText("input →", W - pad - 50, H - 8);
+  g.fillText("↑ output", pad + 6, pad / 2 + 4);
+  // "No change", for reference.
   g.setLineDash([5, 5]); g.strokeStyle = "#5a6275"; g.beginPath();
   g.moveTo(X(0), Y(lo[0])); g.lineTo(X(1), Y(hi[0])); g.stroke(); g.setLineDash([]);
-  // Additive blending: where all three channels agree the line is white, and where they
-  // split the colours show which channel went where.
-  const colours = ["#ff0000", "#00ff00", "#0000ff"];
-  g.lineWidth = 2; g.globalCompositeOperation = "lighter";
-  for (const ch of [0, 1, 2]) {
-    g.strokeStyle = colours[ch]; g.globalAlpha = chans.includes(ch) ? 1 : 0.35; g.beginPath();
-    ys.forEach((y, k) => (k ? g.lineTo(X(xs[k]), Y(y[ch])) : g.moveTo(X(xs[k]), Y(y[ch]))));
+  // Additive blending: where all three channels agree the line is white.
+  g.lineWidth = 2.5; g.globalCompositeOperation = "lighter";
+  const held = S.curve === "grey" ? [] : [0, 1, 2].filter((ch) => ch !== +S.curve);
+  ["#ff0000", "#00ff00", "#0000ff"].forEach((col, ch) => {
+    g.strokeStyle = col; g.globalAlpha = held.includes(ch) ? 0.35 : 1; g.beginPath();
+    ys.forEach((y, k) => (k ? g.lineTo(X(k / (N - 1)), Y(y[ch])) : g.moveTo(X(0), Y(y[ch]))));
     g.stroke();
-  }
+  });
   g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
   $("curveNote").textContent = S.curve === "grey"
-    ? "Input: equal red, green and blue swept across the input domain. Output: each channel through Cube::eval (tetrahedral). A white line means the greys stay neutral; where it splits into colours, the greys are tinted. A curve off the dashed line changes tone."
-    : `Input: ${["red", "green", "blue"][+S.curve]} swept across the domain with the other two held at the middle of theirs. Faint lines are the channels that were held.`;
+    ? "Greys from black to white go in; the lines show the red, green and blue that come out. The dashed line is no change. A white line means greys stay grey; where it splits, the LUT tints them toward whichever colour is on top. Above the dashed line is brighter, below is darker."
+    : `Only ${["red", "green", "blue"][+S.curve]} is varied, with the other two held at their middle value. The bright line is what happens to ${["red", "green", "blue"][+S.curve]}; the faint lines show whether changing it also moves the other channels.`;
 }
 
-// ---- before and after -------------------------------------------------------------------
+// ---- images ------------------------------------------------------------------------------
 function hueGrid() {
   const W = 540, H = 200, c = new OffscreenCanvas(W, H), g = c.getContext("2d");
   for (let x = 0; x < W; x++) {
-    const gr = g.createLinearGradient(0, 0, 0, H);
-    const hue = (x / W) * 360;
+    const gr = g.createLinearGradient(0, 0, 0, H), hue = (x / W) * 360;
     gr.addColorStop(0, `hsl(${hue} 90% 8%)`); gr.addColorStop(0.5, `hsl(${hue} 90% 50%)`); gr.addColorStop(1, `hsl(${hue} 90% 94%)`);
     g.fillStyle = gr; g.fillRect(x, 0, 1, H);
   }
-  // A grey ramp along the bottom.
   for (let x = 0; x < W; x++) { const v = Math.round((x / (W - 1)) * 255); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, H - 24, 1, 24); }
   return g.getImageData(0, 0, W, H);
 }
 
-function graded(img) {
+function withLut(img) {
   const n = img.data.length, p = w.pixel_buf(n);
   new Uint8Array(w.memory.buffer, p, n).set(img.data);
   if (w.apply(1, 1) !== 0) return null;
@@ -350,7 +412,7 @@ const HUES = hueGrid();
 const SAMPLE = (() => {
   const full = sampleImage(), c = new OffscreenCanvas(full.width, full.height);
   c.getContext("2d").putImageData(full, 0, 0);
-  const W = 540, H = Math.round(full.height * 540 / full.width), s = new OffscreenCanvas(W, H), g = s.getContext("2d");
+  const W = 720, H = Math.round(full.height * W / full.width), s = new OffscreenCanvas(W, H), g = s.getContext("2d");
   g.drawImage(c, 0, 0, W, H);
   return g.getImageData(0, 0, W, H);
 })();
@@ -359,10 +421,11 @@ function put(id, img) { const c = $(id); c.width = img.width; c.height = img.hei
 
 function drawImages() {
   put("hueBefore", HUES); put("imgBefore", SAMPLE);
-  const a = S.info && graded(HUES), b = S.info && graded(SAMPLE);
-  for (const [id, img, src] of [["hueAfter", a, HUES], ["imgAfter", b, SAMPLE]]) {
-    if (img) put(id, img);
-    else { put(id, src); $(id).getContext("2d").fillStyle = "rgba(0,0,0,.7)"; $(id).getContext("2d").fillRect(0, 0, src.width, src.height); }
+  for (const [id, src] of [["hueAfter", HUES], ["imgAfter", SAMPLE]]) {
+    const img = S.info && withLut(src);
+    if (img) { put(id, img); continue; }
+    put(id, src);
+    const g = $(id).getContext("2d"); g.fillStyle = "rgba(0,0,0,.75)"; g.fillRect(0, 0, src.width, src.height);
   }
 }
 
