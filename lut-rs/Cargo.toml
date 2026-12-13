@@ -1,0 +1,16 @@
+[package]
+name = "lut-rs-web-demo"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.90"
+description = "Browser demo of lut-rs: the library compiled to wasm32 with no bindings crate."
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# lut-rs is not on crates.io, so the demo pins a commit of its main branch.
+# To move the demo forward: change rev, run ./build.sh, check the page, commit.
+lut-rs = { git = "https://github.com/jysf/lut-rs", rev = "5bf01be1aecb19c9d089765bf0bcd59def35431e" }

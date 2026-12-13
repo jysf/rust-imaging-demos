@@ -1,0 +1,10 @@
+# One workspace for every demo crate, so they share a target directory and a lockfile.
+[workspace]
+resolver = "3"
+members = ["lut-rs"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
