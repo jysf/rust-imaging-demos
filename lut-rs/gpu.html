@@ -150,6 +150,8 @@
         <select id="size"><option>17</option><option selected>33</option><option>65</option></select>
         <label class="file">Load .cube…<input type="file" id="cubefile" accept=".cube,text/plain"></label>
       </div>
+      <div class="row"><select id="openLuts"></select></div>
+      <div class="msg muted" id="openInfo"></div>
       <div id="lmsg" class="msg"></div>
     </div>
     <div class="card">
@@ -166,6 +168,7 @@
 </main>
 
 <script type="module">
+import { mountOpenLuts } from "./open-luts.js";
 const $ = (id) => document.getElementById(id);
 const { instance } = await WebAssembly.instantiateStreaming(fetch("lut_rs_web_demo.wasm"), {});
 const X = instance.exports;
@@ -350,7 +353,7 @@ function exportTable() {
 }
 
 function loadPreset(id) {
-  S.preset = id; S.cubeFile = null;
+  S.preset = id; S.cubeFile = null; clearOpen();
   const ok = X.preset(id, +$("size").value) === 0;
   $("lmsg").className = ok ? "msg muted" : "msg err";
   $("lmsg").textContent = ok ? `${PRESETS[id]}: baked, written and parsed by lut-rs at ${$("size").value}³.` : msg();
@@ -561,7 +564,7 @@ seg("views", "view", "v", () => {});
 
 $("size").onchange = () => { if (S.preset >= 0) { loadPreset(S.preset); render(); } };
 $("imgfile").onchange = (e) => { const f = e.target.files[0]; if (f) loadImageFile(f); e.target.value = ""; };
-$("cubefile").onchange = async (e) => { const f = e.target.files[0]; if (f) loadCube(await f.text(), f.name); e.target.value = ""; };
+$("cubefile").onchange = async (e) => { const f = e.target.files[0]; if (f) { clearOpen(); loadCube(await f.text(), f.name); } e.target.value = ""; };
 $("vidfile").onchange = (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (f) startVideo(async (v) => { v.src = URL.createObjectURL(f); });
@@ -571,6 +574,7 @@ $("webcam").onclick = () => startVideo(async (v) => {
   v.srcObject = S.stream;
 });
 $("still").onclick = () => setStill(S.still);
+const clearOpen = mountOpenLuts($("openLuts"), $("openInfo"), async (f) => loadCube(await f.text(), f.name));
 // Buttons give up focus after a click, so the keyboard does not re-press them.
 document.addEventListener("click", (e) => { if (e.target.closest("button")) e.target.closest("button").blur(); });
 
@@ -579,7 +583,7 @@ document.addEventListener("dragleave", () => $("stage").classList.remove("drop")
 document.addEventListener("drop", async (e) => {
   e.preventDefault(); $("stage").classList.remove("drop");
   const f = e.dataTransfer.files[0]; if (!f) return;
-  if (f.name.toLowerCase().endsWith(".cube")) loadCube(await f.text(), f.name);
+  if (f.name.toLowerCase().endsWith(".cube")) { clearOpen(); loadCube(await f.text(), f.name); }
   else if (f.type.startsWith("video/")) startVideo(async (v) => { v.src = URL.createObjectURL(f); });
   else if (f.type.startsWith("image/")) loadImageFile(f);
 });

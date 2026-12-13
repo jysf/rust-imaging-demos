@@ -16,7 +16,7 @@ cp site/index.html _site/
 
 # lut-rs
 mkdir -p _site/lut-rs
-cp lut-rs/index.html lut-rs/gpu.html _site/lut-rs/
+cp lut-rs/index.html lut-rs/gpu.html lut-rs/open-luts.js _site/lut-rs/
 cp "$out/lut_rs_web_demo.wasm" _site/lut-rs/
 
 # Optional: shrink each module if binaryen is installed.

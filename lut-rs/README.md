@@ -20,4 +20,9 @@ grades the same pixels on the CPU with `apply_f32`, and the page compares every 
 the tolerance lut-rs publishes for a shader (DEC-008), with an error heatmap. The
 hardware-filtered path is there too, to show why lut-rs recommends against it.
 
+Both pages have an "Open-source LUTs" picker (`open-luts.js`): real `.cube` files that are
+redistributable under their licences, fetched from their projects' GitHub repos when picked,
+so nothing is copied here. It covers creative looks (Kdenlive, OBS), a tiny LogC to Rec.709
+camera LUT, a tone mapper, and parser test files with shapers and odd domains.
+
 Build and run it from the repo root; see the [README](../README.md).

@@ -121,7 +121,9 @@
       </div>
       <div class="row">
         <label class="file">Load .cube…<input type="file" id="cubeFile" accept=".cube,text/plain"></label>
+        <select id="openLuts"></select>
       </div>
+      <div class="msg muted" id="openInfo"></div>
       <div class="row">
         <label>Parse mode</label>
         <span class="seg"><button id="lenient" class="on">lenient</button><button id="strict">strict</button></span>
@@ -144,6 +146,7 @@
 </main>
 
 <script type="module">
+import { mountOpenLuts } from "./open-luts.js";
 // ---- wasm ------------------------------------------------------------------------------
 // No glue library: instantiate the module and use its exports and memory directly.
 const { instance } = await WebAssembly.instantiateStreaming(fetch("lut_rs_web_demo.wasm"), {});
@@ -241,14 +244,14 @@ function afterLoad(rc, label) {
   const head = dec.decode(bytes.subarray(0, 2400)).split("\n").slice(0, 24).join("\n");
   $("text").textContent = head + (bytes.length > 2400 ? "\n…" : "");
   $("tagR").textContent = info.title ?? "graded";
-  if (info.warnings.length) showMsg(`${info.warnings.length} warning(s), tolerated in lenient mode:\n` + info.warnings.slice(0, 6).join("\n"), "warn");
+  if (info.warnings.length) showMsg(`${info.warnings.length} warning(s) in ${S.strict ? "strict" : "lenient"} mode, file still loaded:\n` + info.warnings.slice(0, 6).join("\n"), "warn");
   else showMsg("Parsed with no warnings.", "");
   render();
   return true;
 }
 
 function choosePreset(id) {
-  S.preset = id; S.cubeFile = null;
+  S.preset = id; S.cubeFile = null; clearOpen();
   const t0 = performance.now();
   const rc = w.preset(id, Number($("size").value));
   const ms = performance.now() - t0;
@@ -259,7 +262,8 @@ function choosePreset(id) {
 
 async function loadCubeFile(file) {
   const buf = new Uint8Array(await file.arrayBuffer());
-  mem().set(buf, w.text_buf(buf.length));
+  const p = w.text_buf(buf.length);   // may grow memory: take the view after it
+  mem().set(buf, p);
   S.cubeFile = file;
   const rc = w.load_text(S.strict);
   if (afterLoad(rc, file.name)) [...$("presets").children].forEach((b) => b.classList.remove("on"));
@@ -282,7 +286,8 @@ seg("tri", "tetra", () => { S.interp = 0; render(); });
 seg("lenient", "strict", () => { S.strict = 0; if (S.cubeFile) loadCubeFile(S.cubeFile); });
 seg("strict", "lenient", () => { S.strict = 1; if (S.cubeFile) loadCubeFile(S.cubeFile); });
 $("strength").oninput = (e) => { S.strength = Number(e.target.value); $("strengthV").textContent = S.strength.toFixed(2); render(); };
-$("cubeFile").onchange = (e) => e.target.files[0] && loadCubeFile(e.target.files[0]);
+$("cubeFile").onchange = (e) => { if (e.target.files[0]) { clearOpen(); loadCubeFile(e.target.files[0]); } };
+const clearOpen = mountOpenLuts($("openLuts"), $("openInfo"), loadCubeFile);
 $("imgFile").onchange = (e) => e.target.files[0] && loadImageFile(e.target.files[0]);
 $("download").onclick = () => {
   const blob = new Blob([cubeText().slice()], { type: "text/plain" });
@@ -341,7 +346,7 @@ document.addEventListener("dragleave", () => stage.classList.remove("drop"));
 document.addEventListener("drop", (e) => {
   e.preventDefault(); stage.classList.remove("drop");
   const file = e.dataTransfer.files[0]; if (!file) return;
-  if (file.type.startsWith("image/")) loadImageFile(file); else loadCubeFile(file);
+  if (file.type.startsWith("image/")) loadImageFile(file); else { clearOpen(); loadCubeFile(file); }
 });
 
 setSplit(0.5);
