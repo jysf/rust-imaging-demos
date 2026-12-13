@@ -13,4 +13,11 @@ There is no `wasm-bindgen` and no JS glue: `src/lib.rs` exports plain `extern "C
 functions, and the page reads and writes the module's memory directly. The only
 dependency is `lut-rs`, pinned to a commit in `Cargo.toml`.
 
+`gpu.html` uses the same module. It exports the table with `Lut3d::to_rgba_f32` or
+`to_rgba_f16_bits`, uploads it as a WebGL2 3D texture, and grades the image (or a video or
+webcam, live) in a fragment shader written from the addressing lut-rs documents. lut-rs
+grades the same pixels on the CPU with `apply_f32`, and the page compares every value with
+the tolerance lut-rs publishes for a shader (DEC-008), with an error heatmap. The
+hardware-filtered path is there too, to show why lut-rs recommends against it.
+
 Build and run it from the repo root; see the [README](../README.md).

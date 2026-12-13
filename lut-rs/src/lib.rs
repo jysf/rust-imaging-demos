@@ -26,6 +26,18 @@ struct State {
     msg: String,
     /// The last `probe` result.
     probe: [f32; 3],
+    /// RGBA `f32` pixels, applied in place by `apply_float` (the GPU page's CPU reference).
+    fpix: Vec<f32>,
+    /// The last GPU export: RGBA `f32` values, or RGBA binary16 bits.
+    gpu: GpuTable,
+}
+
+#[derive(Default)]
+enum GpuTable {
+    #[default]
+    None,
+    F32(Vec<f32>),
+    F16(Vec<u16>),
 }
 
 thread_local! {
@@ -183,6 +195,94 @@ pub extern "C" fn probe(r: f32, g: f32, b: f32, interp: u32) {
             Some(cube) => cube.eval([r, g, b], interp_of(interp)),
             None => [r, g, b],
         };
+    })
+}
+
+// ---- the GPU page ------------------------------------------------------------------------
+
+/// Resizes the float pixel buffer to `len` values and returns its address.
+#[unsafe(no_mangle)]
+pub extern "C" fn fpix_buf(len: usize) -> *mut f32 {
+    with(|s| {
+        s.fpix.resize(len, 0.0);
+        s.fpix.as_mut_ptr()
+    })
+}
+
+/// Applies the loaded cube to the RGBA `f32` buffer in place, at full strength: the CPU
+/// reference the GPU result is compared with. Returns 0, or 1 with a message.
+#[unsafe(no_mangle)]
+pub extern "C" fn apply_float(interp: u32) -> u32 {
+    with(|s| {
+        let Some(cube) = s.cube.as_ref() else {
+            return fail_msg(&mut s.msg, "no cube loaded");
+        };
+        let opts = Apply {
+            interp: interp_of(interp),
+            strength: Strength::Uniform(1.0),
+        };
+        match cube.apply_f32(&mut s.fpix, Layout::Rgba, &opts) {
+            Ok(()) => 0,
+            Err(e) => fail_msg(&mut s.msg, &e.to_string()),
+        }
+    })
+}
+
+/// Exports the loaded cube's 3D table for the GPU: `kind` 0 is `to_rgba_f32`, 1 is
+/// `to_rgba_f16_bits` (an error on overflow), 2 is `to_rgba_f16_bits_saturating`. Returns 0
+/// with `{"size":N,"lo":[..],"hi":[..]}` in `msg` and the buffer at `gpu_ptr`, or 1 with a
+/// message: a 1D cube has no 3D table, and v0.1 does not export a cube's 1D shaper.
+#[unsafe(no_mangle)]
+pub extern "C" fn gpu_export(kind: u32) -> u32 {
+    with(|s| {
+        let lut = match s.cube.as_ref().map(|c| &c.body) {
+            None => return fail_msg(&mut s.msg, "no cube loaded"),
+            Some(Body::D1(_)) => {
+                return fail_msg(&mut s.msg, "a 1D cube has no 3D table to export");
+            }
+            Some(Body::Shaped { .. }) => {
+                return fail_msg(
+                    &mut s.msg,
+                    "this cube has a 1D shaper: lut-rs v0.1 exports the 3D table only, and a \
+                     shader would have to apply the shaper first",
+                );
+            }
+            Some(Body::D3(lut)) => lut,
+        };
+        let table = match kind {
+            0 => GpuTable::F32(lut.to_rgba_f32()),
+            1 => match lut.to_rgba_f16_bits() {
+                Ok(bits) => GpuTable::F16(bits),
+                Err(e) => return fail_msg(&mut s.msg, &e.to_string()),
+            },
+            _ => GpuTable::F16(lut.to_rgba_f16_bits_saturating()),
+        };
+        let (lo, hi) = (lut.domain().lo(), lut.domain().hi());
+        let mut msg = String::new();
+        let _ = write!(
+            msg,
+            "{{\"size\":{},\"lo\":[{},{},{}],\"hi\":[{},{},{}]}}",
+            lut.size(),
+            lo[0],
+            lo[1],
+            lo[2],
+            hi[0],
+            hi[1],
+            hi[2]
+        );
+        s.msg = msg;
+        s.gpu = table;
+        0
+    })
+}
+
+/// The address of the last GPU export, as bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn gpu_ptr() -> *const u8 {
+    with(|s| match &s.gpu {
+        GpuTable::None => core::ptr::null(),
+        GpuTable::F32(v) => v.as_ptr().cast(),
+        GpuTable::F16(v) => v.as_ptr().cast(),
     })
 }
 

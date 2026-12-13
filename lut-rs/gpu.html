@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lut-rs on the GPU</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e8ee; --muted: #8b93a7;
+    --accent: #f0a040; --err: #ff6b6b; --ok: #6bd49a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 18px 24px 10px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  header h1 code { color: var(--accent); }
+  header p { margin: 0; color: var(--muted); }
+  header nav { margin-left: auto; display: flex; gap: 14px; }
+  header nav a { color: var(--muted); text-decoration: none; }
+  header nav a:hover { color: var(--text); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; padding: 8px 24px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  /* The image is capped to the viewport height so the toolbar above it stays in view. */
+  .stage { background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+           display: flex; justify-content: center; }
+  .frame { position: relative; user-select: none; touch-action: none; cursor: ew-resize; }
+  .frame #after { display: block; max-width: 100%; max-height: calc(100vh - 220px); min-height: 240px; }
+  .frame #before { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 10px;
+             padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+             position: sticky; top: 0; z-index: 5; }
+  .toolbar .grp { display: flex; align-items: center; gap: 8px; }
+  .toolbar .lbl { color: var(--muted); font-size: 12px; }
+  .toolbar input[type=range] { width: 160px; accent-color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+  .chips button { padding: 4px 10px; font-size: 13px; }
+  .file.primary { background: var(--accent); color: #1a1205; border-color: var(--accent); font-weight: 600; }
+  .file.primary:hover { filter: brightness(1.08); }
+  .divider { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none;
+             box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+  .divider::after { content: "⟷"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+             background: #fff; color: #000; border-radius: 50%; width: 28px; height: 28px;
+             display: grid; place-items: center; font-size: 14px; }
+  .tag { position: absolute; top: 10px; padding: 2px 8px; border-radius: 4px; font-size: 12px;
+         background: rgba(0,0,0,.6); pointer-events: none; }
+  .tag.l { left: 10px; } .tag.r { right: 10px; }
+  .stage.drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
+  .under { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 8px;
+           gap: 12px; flex-wrap: wrap; }
+
+  aside { display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+             margin: 0 0 10px; font-weight: 600; }
+  button, select, .file { font: inherit; color: var(--text); background: #1f2430; border: 1px solid var(--line);
+           border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  button:hover, .file:hover { border-color: #3a4256; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  .row label { min-width: 86px; color: var(--muted); }
+  .row input[type=range] { flex: 1; accent-color: var(--accent); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; }
+  .file input { display: none; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  .msg { font-size: 12px; margin-top: 8px; white-space: pre-wrap; }
+  .msg.err { color: var(--err); } .msg.warn { color: var(--accent); }
+  .probe { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px;
+        border: 1px solid rgba(255,255,255,.2); margin-right: 6px; }
+  pre { font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: #0b0d11;
+        border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 170px; overflow: auto; margin: 8px 0 0; }
+  .muted { color: var(--muted); }
+
+  .stage canvas { display: block; max-width: 100%; max-height: calc(100vh - 230px); min-height: 240px; }
+  .stage { position: relative; }
+  .verdict { font-weight: 650; }
+  .verdict.ok { color: var(--ok); } .verdict.bad { color: var(--err); }
+  .legend { height: 10px; border-radius: 3px; margin: 8px 0 2px;
+            background: linear-gradient(90deg, #000, #1a2a8a, #19a3c4, #f0e040, #ff2020); }
+  .legend-l { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .mono { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button:disabled { opacity: .4; cursor: default; }
+</style>
+</head>
+<body>
+<header>
+  <h1><code>lut-rs</code> on the GPU</h1>
+  <p>The table goes to WebGL2 through <code>Lut3d::to_rgba_f32</code> or <code>to_rgba_f16_bits</code>, a shader grades the image, and lut-rs grades the same pixels on the CPU with <code>apply_f32</code>. Every value is checked against the published CPU/GPU tolerance.</p>
+  <nav><a href="./">CPU demo</a><a href="../">All demos</a><a href="https://github.com/jysf/lut-rs">Source</a></nav>
+</header>
+
+<main>
+  <section>
+    <div class="toolbar">
+      <div class="grp">
+        <label class="file primary">Load image…<input type="file" id="imgfile" accept="image/*"></label>
+        <label class="file">Load video…<input type="file" id="vidfile" accept="video/*"></label>
+        <button id="webcam">Webcam</button>
+        <button id="still" hidden>Back to image</button>
+      </div>
+      <div class="grp"><span class="lbl">Table</span>
+        <div class="seg" id="tables">
+          <button data-t="0" class="on">f32 · texel fetch</button>
+          <button data-t="1">f16 · texel fetch</button>
+          <button data-t="2">f16 · hardware filter</button>
+        </div>
+      </div>
+      <div class="grp"><span class="lbl">Interpolation</span>
+        <div class="seg" id="interps">
+          <button data-i="1" class="on">tetrahedral</button>
+          <button data-i="0">trilinear</button>
+        </div>
+      </div>
+      <div class="grp"><span class="lbl">Show</span>
+        <div class="seg" id="views">
+          <button data-v="0" class="on">GPU</button>
+          <button data-v="1">CPU</button>
+          <button data-v="2">Error heatmap</button>
+        </div>
+      </div>
+      <div class="chips" id="presets"></div>
+    </div>
+    <div class="stage" id="stage"><canvas id="out"></canvas></div>
+    <div class="under"><span id="hint">Drop an image, a video or a .cube file anywhere on the page.</span><span id="perf"></span></div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Parity, CPU vs GPU</h2>
+      <div id="verdict" class="verdict">–</div>
+      <dl class="mono" style="margin-top:8px">
+        <dt>max error</dt><dd id="pmax">–</dd>
+        <dt>mean error</dt><dd id="pmean">–</dd>
+        <dt>over 0.002</dt><dd id="pover">–</dd>
+        <dt>bit-equal</dt><dd id="pexact">–</dd>
+        <dt>worst at</dt><dd id="pworst">–</dd>
+      </dl>
+      <div class="legend"></div>
+      <div class="legend-l"><span>0</span><span>1e-6</span><span>1e-4</span><span>0.002</span><span>over</span></div>
+      <p class="msg muted">Error per value is |gpu − cpu| / max(|cpu|, 0.1), the tolerance lut-rs publishes for a shader (DEC-008: at most 0.002, no NaN or infinity).</p>
+    </div>
+    <div class="card">
+      <h2>Look</h2>
+      <div class="row"><label>Table size</label>
+        <select id="size"><option>17</option><option selected>33</option><option>65</option></select>
+        <label class="file">Load .cube…<input type="file" id="cubefile" accept=".cube,text/plain"></label>
+      </div>
+      <div id="lmsg" class="msg"></div>
+    </div>
+    <div class="card">
+      <h2>Table on the GPU</h2>
+      <dl class="mono">
+        <dt>texture</dt><dd id="tfmt">–</dd>
+        <dt>size</dt><dd id="tsize">–</dd>
+        <dt>domain</dt><dd id="tdom">–</dd>
+        <dt>export</dt><dd id="texp">–</dd>
+      </dl>
+      <p class="msg muted" id="tnote"></p>
+    </div>
+  </aside>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const { instance } = await WebAssembly.instantiateStreaming(fetch("lut_rs_web_demo.wasm"), {});
+const X = instance.exports;
+const dec = new TextDecoder();
+// Views into wasm memory are rebuilt on every use: memory.grow detaches old ones.
+const msg = () => dec.decode(new Uint8Array(X.memory.buffer, X.msg_ptr(), X.msg_len()));
+
+const PRESETS = ["Identity", "Invert", "Teal & orange", "Silver B&W", "Cross process",
+                 "Faded film", "Hue shift +40", "Bleach bypass"];
+const TOL = 0.002;
+const S = {
+  w: 0, h: 0, bytes: null, still: null,   // the current frame (RGBA8) and the still image
+  table: 0, interp: 1, view: 0, preset: 2, lut: null, cubeFile: null,
+  video: null, stream: null, raf: 0, frames: [], cpuFresh: false,
+};
+
+// ---- WebGL2 ------------------------------------------------------------------------------
+const canvas = $("out");
+const gl = canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: false });
+if (!gl || !gl.getExtension("EXT_color_buffer_float")) {
+  document.querySelector("main").innerHTML =
+    '<p class="msg err">This page needs WebGL2 with EXT_color_buffer_float (float render targets).</p>';
+  throw new Error("no WebGL2 float render targets");
+}
+
+const VS = `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+// The grade, written from the addressing lut-rs documents for to_rgba_f32: map by the
+// domain, clamp, cell i = min(floor(t (N-1)), N-2), fetch corners by integer index, and
+// interpolate as Lut3d::eval does (trilinear red, then green, then blue; tetrahedral by
+// the order of the fractions). Mode 2 is the hardware-filtered path instead.
+const GRADE = `#version 300 es
+precision highp float; precision highp int; precision highp sampler3D;
+uniform sampler2D src; uniform sampler3D lut;
+uniform int N; uniform vec3 lo; uniform vec3 hi; uniform int mode;
+out vec4 o;
+vec3 T(ivec3 i) { return texelFetch(lut, i, 0).rgb; }
+vec3 L(vec3 a, vec3 b, float t) { return a + (b - a) * t; }
+void main() {
+  vec3 x = texelFetch(src, ivec2(gl_FragCoord.xy), 0).rgb;
+  vec3 t = clamp((x - lo) / (hi - lo), 0.0, 1.0);
+  float n1 = float(N - 1);
+  if (mode == 2) {
+    o = vec4(texture(lut, t * n1 / float(N) + 0.5 / float(N)).rgb, 1.0);
+    return;
+  }
+  vec3 p = t * n1;
+  ivec3 i = min(ivec3(floor(p)), ivec3(N - 2));
+  vec3 f = p - vec3(i);
+  vec3 c000 = T(i), c111 = T(i + ivec3(1));
+  vec3 r;
+  if (mode == 0) {
+    vec3 c00 = L(c000, T(i + ivec3(1,0,0)), f.r), c10 = L(T(i + ivec3(0,1,0)), T(i + ivec3(1,1,0)), f.r);
+    vec3 c01 = L(T(i + ivec3(0,0,1)), T(i + ivec3(1,0,1)), f.r), c11 = L(T(i + ivec3(0,1,1)), c111, f.r);
+    r = L(L(c00, c10, f.g), L(c01, c11, f.g), f.b);
+  } else {
+    float a, b, c; ivec3 e1, e2;
+    if (f.r >= f.g) {
+      if (f.g >= f.b)      { a = f.r; b = f.g; c = f.b; e1 = ivec3(1,0,0); e2 = ivec3(1,1,0); }
+      else if (f.r >= f.b) { a = f.r; b = f.b; c = f.g; e1 = ivec3(1,0,0); e2 = ivec3(1,0,1); }
+      else                 { a = f.b; b = f.r; c = f.g; e1 = ivec3(0,0,1); e2 = ivec3(1,0,1); }
+    } else {
+      if (f.r >= f.b)      { a = f.g; b = f.r; c = f.b; e1 = ivec3(0,1,0); e2 = ivec3(1,1,0); }
+      else if (f.g >= f.b) { a = f.g; b = f.b; c = f.r; e1 = ivec3(0,1,0); e2 = ivec3(0,1,1); }
+      else                 { a = f.b; b = f.g; c = f.r; e1 = ivec3(0,0,1); e2 = ivec3(0,1,1); }
+    }
+    vec3 c1 = T(i + e1), c2 = T(i + e2);
+    r = c000 + a * (c1 - c000) + b * (c2 - c1) + c * (c111 - c2);
+  }
+  o = vec4(r, 1.0);
+}`;
+
+// The display: the GPU result, the CPU result, or the error between them as a heatmap.
+// The grade's rows run bottom-up in the framebuffer, so the display flips them.
+const SHOW = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D gpu; uniform sampler2D cpu; uniform int view; uniform int H; uniform float tol;
+out vec4 o;
+vec3 heat(float k) {
+  vec3 c0 = vec3(0.0), c1 = vec3(0.10, 0.16, 0.54), c2 = vec3(0.10, 0.64, 0.77), c3 = vec3(0.94, 0.88, 0.25);
+  if (k < 0.333) return mix(c0, c1, k * 3.0);
+  if (k < 0.667) return mix(c1, c2, (k - 0.333) * 3.0);
+  return mix(c2, c3, (k - 0.667) * 3.0);
+}
+void main() {
+  ivec2 xy = ivec2(int(gl_FragCoord.x), H - 1 - int(gl_FragCoord.y));
+  vec3 g = texelFetch(gpu, xy, 0).rgb;
+  if (view == 0) { o = vec4(clamp(g, 0.0, 1.0), 1.0); return; }
+  vec3 c = texelFetch(cpu, xy, 0).rgb;
+  if (view == 1) { o = vec4(clamp(c, 0.0, 1.0), 1.0); return; }
+  vec3 e = abs(g - c) / max(abs(c), vec3(0.1));
+  float m = max(e.r, max(e.g, e.b));
+  if (!(m <= tol)) { o = vec4(1.0, 0.13, 0.13, 1.0); return; }   // over, NaN or infinity
+  // Log scale: 1e-8 (or exactly equal) is black, the tolerance is yellow.
+  float k = m <= 0.0 ? 0.0 : clamp((log(m) / log(10.0) + 8.0) / (log(tol) / log(10.0) + 8.0), 0.0, 1.0);
+  o = vec4(heat(k), 1.0);
+}`;
+
+function program(fs) {
+  const p = gl.createProgram();
+  for (const [type, text] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, text); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
+    const name = gl.getActiveUniform(p, i).name;
+    u[name] = gl.getUniformLocation(p, name);
+  }
+  return { p, u };
+}
+const PG = program(GRADE), PS = program(SHOW);
+
+function tex2d(filter) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, filter);
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+  return t;
+}
+const srcTex = tex2d(gl.NEAREST), gpuTex = tex2d(gl.NEAREST), cpuTex = tex2d(gl.NEAREST);
+const lutTex = gl.createTexture();
+const fbo = gl.createFramebuffer();
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+function resize(w, h) {
+  S.w = w; S.h = h; canvas.width = w; canvas.height = h;
+  for (const t of [gpuTex, cpuTex]) {
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gpuTex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  S.cpuFresh = false;
+}
+
+// ---- the table -----------------------------------------------------------------------------
+function exportTable() {
+  S.lut = null;
+  const kind = S.table === 0 ? 0 : 1;
+  const t0 = performance.now();
+  if (X.gpu_export(kind) !== 0) {
+    $("lmsg").className = "msg err"; $("lmsg").textContent = msg();
+    for (const id of ["tfmt", "tsize", "tdom", "texp"]) $(id).textContent = "–";
+    clearParity("no table on the GPU");
+    return;
+  }
+  const t1 = performance.now();
+  const info = JSON.parse(msg()), n = info.size, count = 4 * n * n * n;
+  const data = kind === 0 ? new Float32Array(X.memory.buffer, X.gpu_ptr(), count)
+                          : new Uint16Array(X.memory.buffer, X.gpu_ptr(), count);
+  gl.bindTexture(gl.TEXTURE_3D, lutTex);
+  const filter = S.table === 2 ? gl.LINEAR : gl.NEAREST;
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filter);
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
+    gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
+  if (kind === 0) gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA32F, n, n, n, 0, gl.RGBA, gl.FLOAT, data);
+  else gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, n, n, n, 0, gl.RGBA, gl.HALF_FLOAT, data);
+  const t2 = performance.now();
+  S.lut = info;
+  const fn = kind === 0 ? "to_rgba_f32" : "to_rgba_f16_bits";
+  $("tfmt").textContent = `${kind === 0 ? "RGBA32F" : "RGBA16F"}, ${S.table === 2 ? "LINEAR" : "NEAREST"}`;
+  $("tsize").textContent = `${n}³ · ${((data.byteLength) / 1024).toFixed(0)} KiB`;
+  $("tdom").textContent = `[${info.lo.join(", ")}] → [${info.hi.join(", ")}]`;
+  $("texp").textContent = `${fn} ${(t1 - t0).toFixed(1)} ms · upload ${(t2 - t1).toFixed(1)} ms`;
+  $("tnote").textContent = S.table === 2
+    ? "Hardware filtering is always trilinear (so is the CPU reference here). Common GPUs quantise its weights to about 8 bits, so lut-rs does not promise the tolerance on this path: whether it passes depends on the GPU and the table."
+    : S.table === 1
+    ? "binary16 keeps 11 significant bits: fine for ordinary tables, but a table with large entries can exceed the tolerance, and lut-rs documents why."
+    : "The recommended path: integer texel fetches and the interpolation done in the shader, the way Lut3d::eval does it.";
+  S.cpuFresh = false;
+}
+
+function loadPreset(id) {
+  S.preset = id; S.cubeFile = null;
+  const ok = X.preset(id, +$("size").value) === 0;
+  $("lmsg").className = ok ? "msg muted" : "msg err";
+  $("lmsg").textContent = ok ? `${PRESETS[id]}: baked, written and parsed by lut-rs at ${$("size").value}³.` : msg();
+  markPreset();
+  if (ok) exportTable();
+}
+
+function loadCube(text, name) {
+  const bytes = new TextEncoder().encode(text);
+  const tptr = X.text_buf(bytes.length);   // may grow memory: take the buffer after it
+  new Uint8Array(X.memory.buffer, tptr, bytes.length).set(bytes);
+  S.preset = -1; markPreset();
+  if (X.load_text(0) !== 0) {
+    $("lmsg").className = "msg err"; $("lmsg").textContent = `${name}: ${msg()}`;
+    S.lut = null; clearParity("the .cube did not parse"); render(); return;
+  }
+  const info = JSON.parse(msg());
+  $("lmsg").className = info.warnings.length ? "msg warn" : "msg muted";
+  $("lmsg").textContent = `${name}: ${info.kind}, ${info.size}${info.kind === "1D" ? "" : "³"}` +
+    (info.warnings.length ? `\n${info.warnings.join("\n")}` : "");
+  exportTable();
+  render();
+}
+
+function markPreset() {
+  for (const b of $("presets").children) b.classList.toggle("on", +b.dataset.id === S.preset);
+}
+
+// ---- the frame ------------------------------------------------------------------------------
+const grab = new OffscreenCanvas(1, 1), grabCtx = grab.getContext("2d", { willReadFrequently: true });
+
+function setFrame(source, w, h) {
+  if (grab.width !== w || grab.height !== h) { grab.width = w; grab.height = h; }
+  grabCtx.drawImage(source, 0, 0, w, h);
+  const img = grabCtx.getImageData(0, 0, w, h);
+  if (w !== S.w || h !== S.h) resize(w, h);
+  S.bytes = img.data;
+  gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, S.bytes);
+  S.cpuFresh = false;
+}
+
+function setStill(imgData) {
+  stopVideo();
+  S.still = imgData;
+  const c = new OffscreenCanvas(imgData.width, imgData.height);
+  c.getContext("2d").putImageData(imgData, 0, 0);
+  setFrame(c, imgData.width, imgData.height);
+  render();
+}
+
+async function loadImageFile(file) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const W = Math.round(bmp.width * scale), H = Math.round(bmp.height * scale);
+  const c = new OffscreenCanvas(W, H), g = c.getContext("2d");
+  g.drawImage(bmp, 0, 0, W, H);
+  setStill(g.getImageData(0, 0, W, H));
+}
+
+// ---- video and webcam ------------------------------------------------------------------------
+async function startVideo(setup) {
+  stopVideo();
+  const v = document.createElement("video");
+  v.muted = true; v.loop = true; v.playsInline = true;
+  try { await setup(v); await v.play(); }
+  catch (e) { $("hint").textContent = `Could not start the video: ${e.message}`; return; }
+  S.video = v; $("still").hidden = false;
+  $("hint").textContent = "Live: every frame is graded on the GPU. Show CPU or the heatmap to run lut-rs on the CPU every frame too.";
+  const tick = () => {
+    if (S.video !== v) return;
+    if (v.videoWidth) {
+      const scale = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+      setFrame(v, Math.round(v.videoWidth * scale), Math.round(v.videoHeight * scale));
+      render();
+    }
+    S.raf = requestAnimationFrame(tick);
+  };
+  S.raf = requestAnimationFrame(tick);
+}
+
+function stopVideo() {
+  cancelAnimationFrame(S.raf);
+  if (S.stream) for (const t of S.stream.getTracks()) t.stop();
+  if (S.video) { S.video.pause(); if (S.video.src) URL.revokeObjectURL(S.video.src); }
+  S.video = null; S.stream = null; S.frames = []; $("still").hidden = true;
+  $("hint").textContent = "Drop an image, a video or a .cube file anywhere on the page.";
+}
+
+// ---- render: grade on the GPU, grade on the CPU when needed, compare, display ---------------
+function render() {
+  if (!S.bytes) return;
+  const W = S.w, H = S.h;
+  const t0 = performance.now();
+  if (S.lut) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.viewport(0, 0, W, H);
+    gl.useProgram(PG.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, lutTex);
+    gl.uniform1i(PG.u.src, 0); gl.uniform1i(PG.u.lut, 1);
+    gl.uniform1i(PG.u.N, S.lut.size);
+    gl.uniform3fv(PG.u.lo, S.lut.lo); gl.uniform3fv(PG.u.hi, S.lut.hi);
+    gl.uniform1i(PG.u.mode, S.table === 2 ? 2 : S.interp);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  // The CPU path runs for every still image and, for video, only while it is on screen.
+  const wantCpu = S.lut && (!S.video || S.view !== 0) && !S.cpuFresh;
+  let gpuMs = null, cpuMs = null;
+  if (wantCpu) {
+    const gpu = new Float32Array(W * H * 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, gpu);   // also waits for the grade
+    gpuMs = performance.now() - t0;
+    const n = W * H * 4;
+    const fptr = X.fpix_buf(n);   // may grow memory: take the buffer after it
+    const f = new Float32Array(X.memory.buffer, fptr, n);
+    for (let i = 0; i < n; i++) f[i] = S.bytes[i] / 255;
+    const c0 = performance.now();
+    const interp = S.table === 2 ? 0 : S.interp;
+    if (X.apply_float(interp) !== 0) { $("lmsg").className = "msg err"; $("lmsg").textContent = msg(); return; }
+    cpuMs = performance.now() - c0;
+    const cpu = new Float32Array(X.memory.buffer, fptr, n).slice();
+    gl.bindTexture(gl.TEXTURE_2D, cpuTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, W, H, 0, gl.RGBA, gl.FLOAT, cpu);
+    S.cpuFresh = !S.video;
+    parity(gpu, cpu, W);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(PS.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.lut ? gpuTex : srcTex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, cpuTex);
+  gl.uniform1i(PS.u.gpu, 0); gl.uniform1i(PS.u.cpu, 1);
+  gl.uniform1i(PS.u.view, S.lut ? S.view : 0); gl.uniform1i(PS.u.H, H); gl.uniform1f(PS.u.tol, TOL);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  perf(gpuMs, cpuMs);
+}
+
+function perf(gpuMs, cpuMs) {
+  const mp = (S.w * S.h / 1e6).toFixed(2);
+  const parts = [`${S.w}×${S.h} (${mp} MP)`];
+  if (S.video) {
+    const now = performance.now();
+    S.frames.push(now); while (S.frames.length && now - S.frames[0] > 1000) S.frames.shift();
+    parts.push(`${S.frames.length} fps`);
+  }
+  if (gpuMs !== null) parts.push(`GPU grade + readback ${gpuMs.toFixed(1)} ms`);
+  if (cpuMs !== null) parts.push(`CPU apply_f32 ${cpuMs.toFixed(1)} ms`);
+  if (gpuMs !== null || cpuMs !== null || S.video) $("perf").textContent = parts.join(" · ");
+}
+
+function parity(gpu, cpu, W) {
+  let max = 0, sum = 0, over = 0, exact = 0, worst = 0, bad = 0;
+  const n = cpu.length;
+  for (let i = 0; i < n; i += 4) {
+    let pixOver = false;
+    for (let k = 0; k < 3; k++) {
+      const g = gpu[i + k], c = cpu[i + k];
+      if (!Number.isFinite(g)) { bad++; pixOver = true; continue; }
+      if (g === c) exact++;
+      const e = Math.abs(g - c) / Math.max(Math.abs(c), 0.1);
+      sum += e;
+      if (e > max) { max = e; worst = i + k; }
+      if (e > TOL) pixOver = true;
+    }
+    if (pixOver) over++;
+  }
+  const values = (n / 4) * 3, pixels = n / 4;
+  const ok = max <= TOL && bad === 0;
+  $("verdict").className = "verdict " + (ok ? "ok" : "bad");
+  $("verdict").textContent = ok ? "Within tolerance: every value ≤ 0.002" : "Outside tolerance";
+  $("pmax").textContent = max.toExponential(2) + (bad ? ` · ${bad} non-finite` : "");
+  $("pmean").textContent = (sum / values).toExponential(2);
+  $("pover").textContent = `${over} of ${pixels} pixels (${(100 * over / pixels).toFixed(2)}%)`;
+  $("pexact").textContent = `${(100 * exact / values).toFixed(1)}% of values`;
+  const p = Math.floor(worst / 4), ch = "RGB"[worst % 4], x = p % W, y = Math.floor(p / W);
+  const fmt = (a) => Array.from(a.subarray(p * 4, p * 4 + 3), (v) => v.toFixed(6)).join(" ");
+  $("pworst").textContent = `(${x}, ${y}) ${ch}\ncpu ${fmt(cpu)}\ngpu ${fmt(gpu)}`;
+  $("pworst").style.whiteSpace = "pre";
+}
+
+function clearParity(why) {
+  $("verdict").className = "verdict"; $("verdict").textContent = `– (${why})`;
+  for (const id of ["pmax", "pmean", "pover", "pexact", "pworst"]) $(id).textContent = "–";
+}
+
+// ---- controls ------------------------------------------------------------------------------
+PRESETS.forEach((name, id) => {
+  const b = document.createElement("button");
+  b.textContent = name; b.dataset.id = id;
+  b.onclick = () => { loadPreset(id); render(); };
+  $("presets").append(b);
+});
+
+function seg(id, key, attr, after) {
+  for (const b of $(id).children) b.onclick = () => {
+    S[key] = +b.dataset[attr];
+    for (const o of $(id).children) o.classList.toggle("on", o === b);
+    after(); render();
+  };
+}
+seg("tables", "table", "t", () => {
+  for (const b of $("interps").children) b.disabled = S.table === 2;
+  exportTable();
+});
+seg("interps", "interp", "i", () => { S.cpuFresh = false; });
+seg("views", "view", "v", () => {});
+
+$("size").onchange = () => { if (S.preset >= 0) { loadPreset(S.preset); render(); } };
+$("imgfile").onchange = (e) => { const f = e.target.files[0]; if (f) loadImageFile(f); e.target.value = ""; };
+$("cubefile").onchange = async (e) => { const f = e.target.files[0]; if (f) loadCube(await f.text(), f.name); e.target.value = ""; };
+$("vidfile").onchange = (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (f) startVideo(async (v) => { v.src = URL.createObjectURL(f); });
+};
+$("webcam").onclick = () => startVideo(async (v) => {
+  S.stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+  v.srcObject = S.stream;
+});
+$("still").onclick = () => setStill(S.still);
+// Buttons give up focus after a click, so the keyboard does not re-press them.
+document.addEventListener("click", (e) => { if (e.target.closest("button")) e.target.closest("button").blur(); });
+
+document.addEventListener("dragover", (e) => { e.preventDefault(); $("stage").classList.add("drop"); });
+document.addEventListener("dragleave", () => $("stage").classList.remove("drop"));
+document.addEventListener("drop", async (e) => {
+  e.preventDefault(); $("stage").classList.remove("drop");
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  if (f.name.toLowerCase().endsWith(".cube")) loadCube(await f.text(), f.name);
+  else if (f.type.startsWith("video/")) startVideo(async (v) => { v.src = URL.createObjectURL(f); });
+  else if (f.type.startsWith("image/")) loadImageFile(f);
+});
+
+// ---- the sample image ------------------------------------------------------------------
+// Drawn here so the demo needs no image asset: a sky, a sun, hills, skin-ish tones, and
+// hue and grey ramps, which show what a look does across the whole gamut.
+function sampleImage() {
+  const W = 1200, H = 720, c = new OffscreenCanvas(W, H), g = c.getContext("2d");
+  let gr = g.createLinearGradient(0, 0, 0, H * 0.62);
+  gr.addColorStop(0, "#1d3f7a"); gr.addColorStop(0.55, "#6fa3d8"); gr.addColorStop(1, "#f3c48a");
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const sun = g.createRadialGradient(820, 330, 10, 820, 330, 260);
+  sun.addColorStop(0, "rgba(255,246,214,1)"); sun.addColorStop(0.15, "rgba(255,214,140,.9)");
+  sun.addColorStop(1, "rgba(255,170,90,0)");
+  g.fillStyle = sun; g.fillRect(0, 0, W, H);
+  const hill = (y, amp, col, ph) => {
+    g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8) g.lineTo(x, y + Math.sin(x / 140 + ph) * amp + Math.sin(x / 47 + ph * 3) * amp * 0.25);
+    g.lineTo(W, H); g.closePath(); g.fillStyle = col; g.fill();
+  };
+  hill(410, 28, "#5f7f6a", 1); hill(450, 22, "#3f6b45", 2.2); hill(500, 18, "#2a4a2c", 4);
+  // Skin-ish and object swatches.
+  const sw = ["#8d5a3b", "#c68863", "#e8b896", "#f1d3bd", "#b33a3a", "#e3c13b", "#3b7fb3", "#7b4fa3",
+              "#2f9e8f", "#e07b39", "#d9d9d0", "#202020"];
+  sw.forEach((col, i) => { g.fillStyle = col; g.fillRect(40 + i * 62, 548, 56, 56); });
+  // Hue ramp and grey ramp.
+  for (let x = 0; x < W - 80; x++) {
+    g.fillStyle = `hsl(${(x / (W - 80)) * 360} 85% 55%)`; g.fillRect(40 + x, 620, 1, 34);
+    const v = Math.round((x / (W - 81)) * 255); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(40 + x, 660, 1, 34);
+  }
+  g.font = "600 44px system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,.92)";
+  g.fillText("lut-rs", 48, 96);
+  g.font = "18px system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,.75)";
+  g.fillText(".cube LUTs · zero dependencies · bit-identical on x86_64, aarch64 and wasm32", 50, 128);
+  return g.getImageData(0, 0, W, H);
+}
+
+
+loadPreset(S.preset);
+setStill(sampleImage());
+</script>
+</body>
+</html>
